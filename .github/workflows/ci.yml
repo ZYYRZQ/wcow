@@ -2,9 +2,9 @@
 name: ci
 
 on:
-  # 推送到 main 分支时触发（用于构建并推送镜像）
+  # 推送到 main 或 dev 分支时触发（dev 仅跑校验，main 额外构建并推送镜像）
   push:
-    branches: [main]
+    branches: [main, dev]
   # 任意 Pull Request 均触发校验
   pull_request:
 
