@@ -1,0 +1,47 @@
+{
+  "name": "get_coverage",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-sandbox",
+  "description": "Read coverage report for a project.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "format": {
+        "type": "string",
+        "enum": ["json", "lcov"]
+      }
+    },
+    "required": ["project_id"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "percent": {
+        "type": "number"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "percent": {
+              "type": "number"
+            }
+          },
+          "required": ["path", "percent"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["percent", "files"],
+    "additionalProperties": false
+  }
+}

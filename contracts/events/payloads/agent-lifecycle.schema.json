@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wcow.local/contracts/events/payloads/agent-lifecycle.schema.json",
+  "title": "AgentLifecyclePayload",
+  "type": "object",
+  "required": ["agentId", "action", "role", "tools"],
+  "additionalProperties": false,
+  "properties": {
+    "agentId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action": {
+      "type": "string",
+      "enum": ["start", "stop"]
+    },
+    "role": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

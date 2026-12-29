@@ -1,0 +1,62 @@
+asyncapi: 3.0.0
+info:
+  title: Wcow Events
+  version: 1.0.0
+  description: Event stream contract for task execution events.
+servers:
+  local:
+    host: localhost:8080
+    protocol: ws
+channels:
+  eventsStream:
+    address: events.stream
+    messages:
+      taskStarted:
+        $ref: '#/components/messages/taskStarted'
+      agentLifecycle:
+        $ref: '#/components/messages/agentLifecycle'
+      toolCalled:
+        $ref: '#/components/messages/toolCalled'
+      toolReturned:
+        $ref: '#/components/messages/toolReturned'
+      humanWaiting:
+        $ref: '#/components/messages/humanWaiting'
+      taskFinished:
+        $ref: '#/components/messages/taskFinished'
+operations:
+  receiveEvent:
+    action: receive
+    channel:
+      $ref: '#/channels/eventsStream'
+components:
+  messages:
+    taskStarted:
+      name: task.started
+      title: Task started
+      payload:
+        $ref: './payloads/task-started.schema.json'
+    agentLifecycle:
+      name: agent.lifecycle
+      title: Agent lifecycle
+      payload:
+        $ref: './payloads/agent-lifecycle.schema.json'
+    toolCalled:
+      name: tool.called
+      title: Tool called
+      payload:
+        $ref: './payloads/tool-called.schema.json'
+    toolReturned:
+      name: tool.returned
+      title: Tool returned
+      payload:
+        $ref: './payloads/tool-returned.schema.json'
+    humanWaiting:
+      name: human.waiting
+      title: Human waiting
+      payload:
+        $ref: './payloads/human-waiting.schema.json'
+    taskFinished:
+      name: task.finished
+      title: Task finished
+      payload:
+        $ref: './payloads/task-finished.schema.json'

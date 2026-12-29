@@ -1,0 +1,61 @@
+{
+  "name": "summarize_code",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-intel",
+  "description": "Summarize code chunks into short descriptions.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "chunks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "start_line": {
+              "type": "integer"
+            },
+            "end_line": {
+              "type": "integer"
+            },
+            "content": {
+              "type": "string"
+            }
+          },
+          "required": ["path", "start_line", "end_line", "content"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["chunks"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "summaries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "start_line": {
+              "type": "integer"
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": ["path", "start_line", "summary"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["summaries"],
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,37 @@
+# 开发环境覆盖文件：在基础编排之上暴露中间件端口并固定 WCOW_ENV=dev
+services:
+  # 将 PostgreSQL 端口映射到宿主机，便于本地调试连接
+  postgres:
+    ports:
+      - "5432:5432"
+  # 将 Redis 端口映射到宿主机
+  redis:
+    ports:
+      - "6379:6379"
+  # 暴露 RabbitMQ AMQP 端口与管理界面端口
+  rabbitmq:
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+  # 以下各业务服务统一将运行环境设为 dev
+  platform-app:
+    environment:
+      WCOW_ENV: dev
+  platform-gateway:
+    environment:
+      WCOW_ENV: dev
+  orchestrator:
+    environment:
+      WCOW_ENV: dev
+  mcp-code:
+    environment:
+      WCOW_ENV: dev
+  mcp-intel:
+    environment:
+      WCOW_ENV: dev
+  mcp-sandbox:
+    environment:
+      WCOW_ENV: dev
+  web:
+    environment:
+      WCOW_ENV: dev

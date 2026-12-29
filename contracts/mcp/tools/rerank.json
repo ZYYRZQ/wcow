@@ -1,0 +1,60 @@
+{
+  "name": "rerank",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-intel",
+  "description": "Rerank candidate texts by relevance to a query.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "minLength": 1
+      },
+      "candidates": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": ["id", "text"],
+          "additionalProperties": false
+        }
+      },
+      "top_k": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "required": ["query", "candidates", "top_k"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "ranked": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "score": {
+              "type": "number"
+            }
+          },
+          "required": ["id", "score"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["ranked"],
+    "additionalProperties": false
+  }
+}

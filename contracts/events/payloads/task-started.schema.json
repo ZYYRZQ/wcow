@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wcow.local/contracts/events/payloads/task-started.schema.json",
+  "title": "TaskStartedPayload",
+  "type": "object",
+  "required": ["trigger", "title"],
+  "additionalProperties": false,
+  "properties": {
+    "trigger": {
+      "type": "string",
+      "enum": ["manual", "git_push"]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

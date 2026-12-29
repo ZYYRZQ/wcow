@@ -1,0 +1,58 @@
+{
+  "name": "static_scan",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-intel",
+  "description": "Run static analysis rules over repository paths.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "repo_path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": ["repo_path"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "issues": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "rule_id": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "start_line": {
+              "type": "integer"
+            },
+            "end_line": {
+              "type": "integer"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": ["rule_id", "path", "start_line", "end_line", "severity", "message"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["issues"],
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wcow.local/contracts/mcp/tool.schema.json",
+  "title": "McpToolDescriptor",
+  "type": "object",
+  "required": ["name", "schemaVersion", "service", "description", "inputSchema", "outputSchema"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{2,31}$"
+    },
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "service": {
+      "type": "string",
+      "enum": ["mcp-code", "mcp-intel", "mcp-sandbox", "gateway"]
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inputSchema": {
+      "type": "object"
+    },
+    "outputSchema": {
+      "type": "object"
+    }
+  }
+}

@@ -1,0 +1,97 @@
+"""wcow-tools 命令行入口模块。
+
+提供四个子命令：``check-contracts`` 契约校验、``generate-stubs`` 生成或检查工具存根、
+``test-hygiene`` 测试卫生扫描、``smoke-compose`` Compose 冒烟检查。
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from wcow_tools import contracts, hygiene, smoke, stub_gen
+
+
+def _repo_root() -> Path:
+    """解析仓库根目录。
+
+    优先读取环境变量 ``WCOW_REPO_ROOT``，未设置时使用当前工作目录。
+    返回：
+        解析后的仓库根目录绝对路径。
+    """
+    override = os.environ.get("WCOW_REPO_ROOT")
+    if override:
+        return Path(override).resolve()
+    return Path.cwd().resolve()
+
+
+def _contracts_dir(repo_root: Path) -> Path:
+    """解析契约根目录。
+
+    优先读取环境变量 ``WCOW_CONTRACTS_DIR``，未设置时使用仓库根目录下的 ``contracts``。
+    参数：
+        repo_root: 仓库根目录。
+    返回：
+        解析后的契约根目录绝对路径。
+    """
+    override = os.environ.get("WCOW_CONTRACTS_DIR")
+    if override:
+        return Path(override).resolve()
+    return repo_root / "contracts"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """命令行主函数。
+
+    参数：
+        argv: 命令行参数列表，默认使用 ``sys.argv``。
+    返回：
+        进程退出码，0 表示成功，1 表示存在错误或违规项。
+    """
+    parser = argparse.ArgumentParser(prog="wcow-tools")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("check-contracts")
+    generate = subparsers.add_parser("generate-stubs")
+    generate.add_argument("--check", action="store_true")
+    subparsers.add_parser("test-hygiene")
+    smoke_parser = subparsers.add_parser("smoke-compose")
+    smoke_parser.add_argument("--gateway-url", default="http://localhost:8081")
+    smoke_parser.add_argument("--platform-url", default="http://localhost:8080")
+    smoke_parser.add_argument("--web-url", default="http://localhost:3000")
+    args = parser.parse_args(argv)
+
+    repo_root = _repo_root()
+    contracts_dir = _contracts_dir(repo_root)
+
+    if args.command == "check-contracts":
+        errors = contracts.check_contracts(contracts_dir)
+        # 所有错误输出到 stderr，便于 CI 区分正常输出
+        for error in errors:
+            print(error, file=sys.stderr)
+        return 1 if errors else 0
+    if args.command == "generate-stubs":
+        if args.check:
+            errors = stub_gen.check_all(contracts_dir, repo_root)
+            for error in errors:
+                print(error, file=sys.stderr)
+            return 1 if errors else 0
+        for path in stub_gen.write_all(contracts_dir, repo_root):
+            print(path)
+        return 0
+    if args.command == "test-hygiene":
+        violations = hygiene.scan(repo_root)
+        for violation in violations:
+            print(f"{violation.rule} {violation.file} {violation.symbol}", file=sys.stderr)
+        return 1 if violations else 0
+    if args.command == "smoke-compose":
+        failures = smoke.run(args.gateway_url, args.platform_url, args.web_url)
+        for failure in failures:
+            print(failure, file=sys.stderr)
+        return 1 if failures else 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

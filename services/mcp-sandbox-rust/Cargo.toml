@@ -1,0 +1,15 @@
+# wcow 沙箱 MCP 服务包配置，提供 run_test 与 get_coverage 工具。
+[package]
+name = "wcow-mcp-sandbox"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# axum 提供 HTTP 路由与健康检查端点。
+axum = "0.8"
+# rmcp 提供服务端能力与 Streamable HTTP 传输实现。
+rmcp = { version = "3.17.0", features = ["server", "transport-streamable-http-server"] }
+# serde_json 用于契约 Schema 解析与错误响应序列化。
+serde_json = "1"
+# tokio 提供异步运行时与网络监听能力。
+tokio = { version = "1", features = ["full"] }

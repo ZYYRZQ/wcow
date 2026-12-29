@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wcow.local/contracts/events/payloads/task-finished.schema.json",
+  "title": "TaskFinishedPayload",
+  "type": "object",
+  "required": ["status", "durationMs", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["completed", "failed", "aborted"]
+    },
+    "durationMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "summary": {
+      "type": ["string", "null"]
+    }
+  }
+}

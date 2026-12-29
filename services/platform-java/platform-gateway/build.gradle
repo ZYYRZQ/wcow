@@ -1,0 +1,22 @@
+// platform-gateway 模块构建脚本：平台网关，负责 MCP 代理转发、错误归一化与 LLM 工具端点。
+plugins {
+    // 应用 Spring Boot 插件以产出可执行 JAR
+    id 'org.springframework.boot'
+}
+
+dependencies {
+    // WebFlux 响应式 Web 能力，用于代理转发与流式响应处理
+    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+    // Actuator 健康端点
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // 平台公共模块，提供 ErrorCode、ErrorDto 与 PlatformException
+    implementation project(':platform-common')
+    // 测试依赖：Spring Boot 测试支持
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // 测试依赖：Reactor 响应式测试工具
+    testImplementation 'io.projectreactor:reactor-test'
+    // 测试依赖：ArchUnit 架构约束测试
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
+    // 测试依赖：引入 platform-app 参与模块依赖方向架构校验
+    testImplementation project(':platform-app')
+}

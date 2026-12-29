@@ -1,0 +1,7 @@
+class DemoTest {
+    @Disabled("原因")
+    @Test
+    void disabledTest() {
+        assertTrue(true);
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "1.0.0",
+  "eventId": "evt-bad-1",
+  "taskId": "task-1",
+  "projectId": "project-1",
+  "agentId": null,
+  "seq": 1,
+  "type": "task.unknown",
+  "ts": "2026-01-01T00:00:00Z",
+  "payload": {
+    "trigger": "manual",
+    "title": "bad"
+  }
+}

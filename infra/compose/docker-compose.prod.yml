@@ -1,0 +1,58 @@
+# 生产环境覆盖文件：
+# - 所有服务改为拉取 ghcr.io 上的预构建镜像（标签由 WCOW_IMAGE_TAG 指定）
+# - 移除 build 配置，避免生产环境现场构建
+# - 统一重启策略为 always，并限制日志大小防止磁盘占满
+x-logging: &default-logging
+  driver: json-file
+  options:
+    # 单个日志文件最大 10MB，最多保留 3 个滚动文件
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # 中间件直接复用基础编排中的镜像，仅追加重启策略与日志配置
+  postgres:
+    restart: always
+    logging: *default-logging
+  redis:
+    restart: always
+    logging: *default-logging
+  rabbitmq:
+    restart: always
+    logging: *default-logging
+  # 业务服务：通过 !reset 清空基础文件中的 build 配置，改用 GHCR 镜像
+  platform-app:
+    build: !reset null
+    image: ghcr.io/wcow/platform-app:${WCOW_IMAGE_TAG}
+    restart: always
+    logging: *default-logging
+  platform-gateway:
+    build: !reset null
+    image: ghcr.io/wcow/platform-gateway:${WCOW_IMAGE_TAG}
+    restart: always
+    logging: *default-logging
+  orchestrator:
+    build: !reset null
+    image: ghcr.io/wcow/orchestrator:${WCOW_IMAGE_TAG}
+    restart: always
+    logging: *default-logging
+  mcp-code:
+    build: !reset null
+    image: ghcr.io/wcow/mcp-code:${WCOW_IMAGE_TAG}
+    restart: always
+    logging: *default-logging
+  mcp-intel:
+    build: !reset null
+    image: ghcr.io/wcow/mcp-intel:${WCOW_IMAGE_TAG}
+    restart: always
+    logging: *default-logging
+  mcp-sandbox:
+    build: !reset null
+    image: ghcr.io/wcow/mcp-sandbox:${WCOW_IMAGE_TAG}
+    restart: always
+    logging: *default-logging
+  web:
+    build: !reset null
+    image: ghcr.io/wcow/web:${WCOW_IMAGE_TAG}
+    restart: always
+    logging: *default-logging

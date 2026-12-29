@@ -1,0 +1,118 @@
+* text=auto
+
+###### Git
+.gitattributes text eol=lf
+.gitignore text eol=lf
+.gitconfig text eol=lf
+.gitmodules text eol=lf
+gradlew text eol=lf
+
+##### Windows
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+##### Linux
+*.sh text eol=lf
+*.so binary
+
+##### Documents / Config
+*.md text eol=lf
+*.markdown text eol=lf
+*.json text eol=lf
+*.xml text eol=lf
+.editorconfig text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.properties text eol=lf
+*.cfg text eol=lf
+*.conf text eol=lf
+*.config text eol=lf
+*.gradle text eol=lf
+*.kts text eol=lf
+*.toml text eol=lf
+*.java text eol=lf
+*.sql text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.jsx text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.vue text eol=lf
+Makefile text eol=lf
+*.svg text eol=lf
+*.webmanifest text eol=lf
+*.snap text eol=lf
+
+##### Binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.tif binary
+*.tiff binary
+*.ico binary
+*.eps binary
+*.ai binary
+*.bmp binary
+*.jng binary
+*.pdf binary
+*.psb binary
+*.psd binary
+*.svgz binary
+*.wbmp binary
+*.webp binary
+*.avif binary
+*.7z binary
+*.gz binary
+*.jar binary
+*.rar binary
+*.tar binary
+*.zip binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.eot binary
+*.3gpp binary
+*.3gp binary
+*.fla binary
+*.flv binary
+*.m4v binary
+*.mov binary
+*.mp4 binary
+*.mpeg binary
+*.mpg binary
+*.m4a binary
+*.mid binary
+*.midi binary
+*.mp3 binary
+*.ogg binary
+*.class binary
+*.map binary
+
+##### Go
+*.go text eol=lf
+go.mod text eol=lf
+go.sum -diff linguist-generated=true
+
+##### Python
+*.py text eol=lf
+*.pyi text eol=lf
+pyproject.toml text eol=lf
+uv.lock -diff linguist-generated=true
+
+##### Rust
+*.rs text eol=lf
+Cargo.toml text eol=lf
+Cargo.lock -diff linguist-generated=true
+
+##### Lockfiles
+pnpm-lock.yaml -diff linguist-generated=true
+package-lock.json -diff linguist-generated=true
+
+##### Generated
+**/tools_gen.go -diff linguist-generated=true
+**/tools_gen.py -diff linguist-generated=true
+**/tools_gen.rs -diff linguist-generated=true
+**/ToolCatalogGen.java -diff linguist-generated=true

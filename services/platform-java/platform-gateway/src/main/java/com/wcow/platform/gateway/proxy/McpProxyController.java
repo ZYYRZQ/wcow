@@ -1,0 +1,205 @@
+package com.wcow.platform.gateway.proxy;
+
+import com.wcow.platform.common.error.ErrorCode;
+import com.wcow.platform.common.error.ErrorDto;
+import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.gateway.config.UpstreamProperties;
+import com.wcow.platform.gateway.error.McpErrorNormalizer;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+import reactor.core.publisher.Mono;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * MCP 代理控制器。
+ *
+ * <p>暴露 /mcp/{service} POST 端点，将请求转发至配置的上游 MCP 服务。 对上游响应进行错误归一化与 SSE 载荷提取，并在转发异常或上游错误状态时返回统一错误结构。
+ */
+@RestController
+public class McpProxyController {
+
+  /** 上游转发客户端。 */
+  private final McpProxyClient client;
+
+  /** 上游错误归一化组件。 */
+  private final McpErrorNormalizer normalizer;
+
+  /** 上游服务配置属性。 */
+  private final UpstreamProperties properties;
+
+  /** 全局 Jackson ObjectMapper，用于解析 SSE 载荷与序列化错误响应。 */
+  private final ObjectMapper objectMapper;
+
+  /**
+   * 构造 MCP 代理控制器。
+   *
+   * @param client 上游转发客户端
+   * @param normalizer 上游错误归一化组件
+   * @param properties 上游服务配置属性
+   * @param objectMapper 全局 Jackson ObjectMapper
+   */
+  public McpProxyController(
+      McpProxyClient client,
+      McpErrorNormalizer normalizer,
+      UpstreamProperties properties,
+      ObjectMapper objectMapper) {
+    this.client = client;
+    this.normalizer = normalizer;
+    this.properties = properties;
+    this.objectMapper = objectMapper;
+  }
+
+  /**
+   * 处理指定服务的 MCP 请求并代理转发到上游。
+   *
+   * @param service 路径中的上游服务名
+   * @param body 原始请求体，可为空
+   * @param sessionId 请求头 Mcp-Session-Id，可为空
+   * @param accept 请求头 Accept，缺失时默认为 application/json 与 text/event-stream
+   * @return 代理响应实体；服务未配置或转发失败时返回统一错误结构
+   */
+  @PostMapping("/mcp/{service}")
+  public Mono<ResponseEntity<String>> proxy(
+      @PathVariable String service,
+      @RequestBody(required = false) String body,
+      @RequestHeader(value = "Mcp-Session-Id", required = false) String sessionId,
+      @RequestHeader(
+              value = "Accept",
+              required = false,
+              defaultValue = "application/json, text/event-stream")
+          String accept) {
+    // 仅允许转发配置中存在的服务，避免任意 URL 访问
+    if (!properties.upstreams().containsKey(service)) {
+      return Mono.error(new PlatformException(ErrorCode.NOT_FOUND, "未知 MCP 服务: " + service));
+    }
+    String payload = body == null ? "" : body;
+    return client
+        .forward(service, payload, sessionId, accept)
+        .map(result -> toResponse(service, result))
+        // 转发过程中的异常统一转换为错误响应
+        .onErrorResume(
+            error -> {
+              ErrorDto dto = normalizer.fromException(service, error);
+              return Mono.just(
+                  ResponseEntity.status(statusOf(dto))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .body(writeJson(dto)));
+            });
+  }
+
+  /**
+   * 将上游响应包装转换为网关响应实体。
+   *
+   * @param service 上游服务名
+   * @param result 上游响应包装结果
+   * @return 网关响应实体，包含透传的会话头与归一化后的响应体
+   */
+  private ResponseEntity<String> toResponse(String service, ProxyResult result) {
+    HttpHeaders headers = new HttpHeaders();
+    // 上游返回新会话标识时回传给客户端
+    if (StringUtils.hasText(result.sessionId())) {
+      headers.set("Mcp-Session-Id", result.sessionId());
+    }
+    String contentType =
+        StringUtils.hasText(result.contentType())
+            ? result.contentType()
+            : MediaType.APPLICATION_JSON_VALUE;
+    // 上游状态码 >= 400 时统一映射为 UPSTREAM_ERROR 错误响应
+    if (result.status() >= 400) {
+      ErrorDto dto = normalizer.fromUpstreamStatus(service, result.status(), result.body());
+      headers.setContentType(MediaType.APPLICATION_JSON);
+      return ResponseEntity.status(ErrorCode.UPSTREAM_ERROR.getHttpStatus())
+          .headers(headers)
+          .body(writeJson(dto));
+    }
+    // 上游返回 SSE 流时提取其中的 JSON 载荷后再归一化
+    if (contentType.contains(MediaType.TEXT_EVENT_STREAM_VALUE)) {
+      String payload = extractSsePayload(result.body());
+      headers.setContentType(MediaType.APPLICATION_JSON);
+      String normalized =
+          normalizer.normalizeJsonRpcError(
+              service, normalizer.normalizeToolResult(service, payload));
+      return ResponseEntity.status(result.status()).headers(headers).body(normalized);
+    }
+    // 普通 JSON 响应直接归一化后返回
+    headers.setContentType(MediaType.APPLICATION_JSON);
+    String normalized =
+        normalizer.normalizeJsonRpcError(
+            service, normalizer.normalizeToolResult(service, result.body()));
+    return ResponseEntity.status(result.status()).headers(headers).body(normalized);
+  }
+
+  /**
+   * 从 SSE 文本中提取首条合法 JSON 的 data 行载荷。
+   *
+   * @param body SSE 响应体
+   * @return 提取到的 JSON 字符串；无合法 data 行时返回去除首尾空白后的原始响应体
+   */
+  private String extractSsePayload(String body) {
+    if (body == null || body.isBlank()) {
+      return "";
+    }
+    for (String line : body.split("\\R")) {
+      // 仅处理以 data: 开头的行
+      if (!line.startsWith("data:")) {
+        continue;
+      }
+      String candidate = line.substring(5).strip();
+      if (candidate.isEmpty()) {
+        continue;
+      }
+      try {
+        // 校验 data 内容为合法 JSON，命中即返回
+        objectMapper.readValue(candidate, Object.class);
+        return candidate;
+      } catch (Exception ignored) {
+        // 非法 JSON 的 data 行跳过，继续检查后续行
+        continue;
+      }
+    }
+    return body.strip();
+  }
+
+  /**
+   * 根据错误载体中的错误码解析 HTTP 状态码。
+   *
+   * @param dto 统一错误载体
+   * @return 错误码对应的 HTTP 状态码；无法识别时返回 INTERNAL 对应的状态码
+   */
+  private int statusOf(ErrorDto dto) {
+    try {
+      return ErrorCode.valueOf(dto.code()).getHttpStatus();
+    } catch (IllegalArgumentException exception) {
+      return ErrorCode.INTERNAL.getHttpStatus();
+    }
+  }
+
+  /**
+   * 将统一错误载体序列化为 JSON 字符串。
+   *
+   * @param dto 统一错误载体
+   * @return JSON 字符串；序列化失败时回退为手工拼接的 JSON 字符串
+   */
+  private String writeJson(ErrorDto dto) {
+    try {
+      return objectMapper.writeValueAsString(dto);
+    } catch (Exception exception) {
+      return "{\"code\":\""
+          + dto.code()
+          + "\",\"message\":\""
+          + dto.message()
+          + "\",\"traceId\":\""
+          + dto.traceId()
+          + "\",\"retryable\":"
+          + dto.retryable()
+          + "}";
+    }
+  }
+}

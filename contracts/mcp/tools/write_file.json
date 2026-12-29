@@ -1,0 +1,37 @@
+{
+  "name": "write_file",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-code",
+  "description": "Write content to a file inside a project workspace.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "content": {
+        "type": "string"
+      }
+    },
+    "required": ["project_id", "path", "content"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "bytes_written": {
+        "type": "integer"
+      }
+    },
+    "required": ["path", "bytes_written"],
+    "additionalProperties": false
+  }
+}

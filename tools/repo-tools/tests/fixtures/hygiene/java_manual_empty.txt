@@ -1,0 +1,5 @@
+class DemoTest {
+    @Tag("manual")
+    @Test
+    void manualTest() {}
+}

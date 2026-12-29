@@ -1,0 +1,4 @@
+# 固定使用稳定版工具链，并声明格式化与静态检查组件。
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]

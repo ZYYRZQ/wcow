@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wcow.local/contracts/common/error.schema.json",
+  "title": "ErrorDto",
+  "type": "object",
+  "required": ["code", "message", "traceId", "retryable"],
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "PERMISSION_DENIED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "RATE_LIMITED",
+        "INTERNAL",
+        "NOT_IMPLEMENTED",
+        "UPSTREAM_ERROR",
+        "CIRCUIT_OPEN",
+        "TIMEOUT",
+        "PATH_OUT_OF_ROOT",
+        "SANDBOX_TIMEOUT",
+        "SANDBOX_RESOURCE_EXCEEDED",
+        "SANDBOX_NETWORK_DENIED",
+        "SANDBOX_ISOLATION_VIOLATION"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "traceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "details": {
+      "type": ["object", "null"]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "bad_tool",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-code",
+  "inputSchema": {
+    "type": "object"
+  },
+  "outputSchema": {
+    "type": "object"
+  }
+}

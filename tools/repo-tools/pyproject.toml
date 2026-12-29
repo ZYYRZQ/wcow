@@ -1,0 +1,28 @@
+# wcow 仓库工具包（契约校验、存根生成、测试卫生扫描、Compose 冒烟）
+[project]
+name = "wcow-repo-tools"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["jsonschema>=4.23", "pyyaml>=6.0", "pytest>=8.0", "ruff>=0.6"]
+
+# 暴露 wcow-tools 命令行入口
+[project.scripts]
+wcow-tools = "wcow_tools.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# 仅打包 src/wcow_tools 目录
+[tool.hatch.build.targets.wheel]
+packages = ["src/wcow_tools"]
+
+# ruff 静态检查配置
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+# 启用 E/F/I/UP 规则集，行宽限制交由格式化处理
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]

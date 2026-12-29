@@ -1,0 +1,33 @@
+# 测试环境覆盖文件：使用独立项目名 wcow-test，避免与开发/生产环境冲突
+name: wcow-test
+
+services:
+  # 各业务服务改用带 test 标签的镜像，并将运行环境设为 test
+  platform-app:
+    image: wcow/platform-app:test
+    environment:
+      WCOW_ENV: test
+  platform-gateway:
+    image: wcow/platform-gateway:test
+    environment:
+      WCOW_ENV: test
+  orchestrator:
+    image: wcow/orchestrator:test
+    environment:
+      WCOW_ENV: test
+  mcp-code:
+    image: wcow/mcp-code:test
+    environment:
+      WCOW_ENV: test
+  mcp-intel:
+    image: wcow/mcp-intel:test
+    environment:
+      WCOW_ENV: test
+  mcp-sandbox:
+    image: wcow/mcp-sandbox:test
+    environment:
+      WCOW_ENV: test
+  web:
+    image: wcow/web:test
+    environment:
+      WCOW_ENV: test

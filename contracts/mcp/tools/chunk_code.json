@@ -1,0 +1,59 @@
+{
+  "name": "chunk_code",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-code",
+  "description": "Split source files into semantic code chunks.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "repo_path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "strategy": {
+        "type": "string",
+        "enum": ["line", "symbol", "tree_sitter"]
+      }
+    },
+    "required": ["repo_path", "paths"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "chunks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "start_line": {
+              "type": "integer"
+            },
+            "end_line": {
+              "type": "integer"
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            }
+          },
+          "required": ["path", "start_line", "end_line", "symbol", "content"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["chunks"],
+    "additionalProperties": false
+  }
+}

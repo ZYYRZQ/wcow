@@ -1,0 +1,37 @@
+{
+  "name": "read_file",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-code",
+  "description": "Read a file inside a project workspace.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": ["project_id", "path"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "content": {
+        "type": "string"
+      },
+      "total_lines": {
+        "type": "integer"
+      }
+    },
+    "required": ["path", "content", "total_lines"],
+    "additionalProperties": false
+  }
+}

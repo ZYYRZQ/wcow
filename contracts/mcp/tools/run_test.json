@@ -1,0 +1,47 @@
+{
+  "name": "run_test",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-sandbox",
+  "description": "Run a test command in an isolated sandbox.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "command": {
+        "type": "string",
+        "minLength": 1
+      },
+      "timeout_sec": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "required": ["project_id", "command", "timeout_sec"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "exit_code": {
+        "type": "integer"
+      },
+      "stdout": {
+        "type": "string"
+      },
+      "stderr": {
+        "type": "string"
+      },
+      "duration_ms": {
+        "type": "integer"
+      },
+      "timed_out": {
+        "type": "boolean"
+      }
+    },
+    "required": ["exit_code", "stdout", "stderr", "duration_ms", "timed_out"],
+    "additionalProperties": false
+  }
+}

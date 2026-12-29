@@ -1,0 +1,64 @@
+{
+  "name": "search_code",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-code",
+  "description": "Hybrid search over indexed project code.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "query": {
+        "type": "string",
+        "minLength": 1
+      },
+      "top_k": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "rrf_k": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "required": ["project_id", "query", "top_k"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "hits": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "start_line": {
+              "type": "integer"
+            },
+            "end_line": {
+              "type": "integer"
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "score": {
+              "type": "number"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": ["path", "start_line", "end_line", "symbol", "score", "source"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["hits"],
+    "additionalProperties": false
+  }
+}

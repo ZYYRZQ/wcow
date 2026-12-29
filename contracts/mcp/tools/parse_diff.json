@@ -1,0 +1,62 @@
+{
+  "name": "parse_diff",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-code",
+  "description": "Parse a unified diff into files and hunks.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "repo_path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "diff": {
+        "type": "string"
+      }
+    },
+    "required": ["repo_path", "diff"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "hunks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "old_start": {
+                    "type": "integer"
+                  },
+                  "new_start": {
+                    "type": "integer"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": ["old_start", "new_start", "lines"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["path", "hunks"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["files"],
+    "additionalProperties": false
+  }
+}

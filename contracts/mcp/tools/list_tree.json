@@ -1,0 +1,47 @@
+{
+  "name": "list_tree",
+  "schemaVersion": "1.0.0",
+  "service": "mcp-code",
+  "description": "List directory entries under a project path.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": ["project_id"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": ["file", "dir"]
+            },
+            "size": {
+              "type": "integer"
+            }
+          },
+          "required": ["path", "type", "size"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["entries"],
+    "additionalProperties": false
+  }
+}

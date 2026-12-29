@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wcow.local/contracts/events/payloads/tool-returned.schema.json",
+  "title": "ToolReturnedPayload",
+  "type": "object",
+  "required": ["agentId", "callId", "tool", "status", "durationMs", "error"],
+  "additionalProperties": false,
+  "properties": {
+    "agentId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "callId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tool": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": ["ok", "error"]
+    },
+    "durationMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "error": {
+      "type": ["string", "null"]
+    }
+  }
+}

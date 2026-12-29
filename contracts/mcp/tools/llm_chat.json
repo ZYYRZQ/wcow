@@ -1,0 +1,64 @@
+{
+  "name": "llm_chat",
+  "schemaVersion": "1.0.0",
+  "service": "gateway",
+  "description": "Chat completion through the platform gateway.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": "string",
+        "minLength": 1
+      },
+      "messages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string",
+              "enum": ["system", "user", "assistant"]
+            },
+            "content": {
+              "type": "string"
+            }
+          },
+          "required": ["role", "content"],
+          "additionalProperties": false
+        }
+      },
+      "max_tokens": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "required": ["model", "messages"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "content": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "usage": {
+        "type": "object",
+        "properties": {
+          "prompt_tokens": {
+            "type": "integer"
+          },
+          "completion_tokens": {
+            "type": "integer"
+          }
+        },
+        "required": ["prompt_tokens", "completion_tokens"],
+        "additionalProperties": false
+      }
+    },
+    "required": ["content", "model", "usage"],
+    "additionalProperties": false
+  }
+}

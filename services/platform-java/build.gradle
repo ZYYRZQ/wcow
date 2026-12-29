@@ -1,0 +1,63 @@
+// 根构建脚本：集中声明所有子模块共享的插件版本、Java 版本、测试与代码格式化配置。
+// 依赖版本由 Spring Boot BOM 统一管理，子模块脚本不写版本号。
+plugins {
+    // Java 基础插件，供所有子模块应用
+    id 'java'
+    // Spring Boot 插件在此声明但不应用，由 platform-app 与 platform-gateway 子模块按需应用
+    id 'org.springframework.boot' version '4.0.11' apply false
+    // Spring 依赖管理插件，由 subprojects 统一应用以导入 Spring Boot BOM
+    id 'io.spring.dependency-management' version '1.1.7' apply false
+    // Spotless 代码格式化插件，由 subprojects 统一应用
+    id 'com.diffplug.spotless' version '8.12.0' apply false
+}
+
+// 所有模块共享的 Maven 坐标
+allprojects {
+    group = 'com.wcow.platform'
+    version = '0.1.0'
+}
+
+// 子模块共享的编译、测试与格式化配置
+subprojects {
+    // 所有子模块都应用 Java、依赖管理与 Spotless 插件
+    apply plugin: 'java'
+    apply plugin: 'io.spring.dependency-management'
+    apply plugin: 'com.diffplug.spotless'
+
+    // 统一使用 Java 25 工具链编译与运行
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(25)
+        }
+    }
+
+    // 所有 Java 编译任务统一使用 UTF-8 编码并指定 Java 25 目标版本
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 25
+    }
+
+    // 所有测试任务统一使用 JUnit Platform，并注入契约目录系统属性
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        // 契约测试通过该系统属性定位仓库根目录下的 contracts 目录
+        systemProperty 'wcow.contracts.dir', "${rootDir}/../../contracts"
+        testLogging {
+            // 仅输出失败用例及完整异常堆栈
+            events 'failed'
+            exceptionFormat 'full'
+        }
+    }
+
+    // 代码格式化规则：排除生成文件，使用 Google Java 格式并清理未使用导入与行尾空白
+    spotless {
+        java {
+            // ToolCatalogGen 由 wcow-tools 生成，禁止格式化改动
+            targetExclude '**/ToolCatalogGen.java'
+            googleJavaFormat()
+            removeUnusedImports()
+            trimTrailingWhitespace()
+            endWithNewline()
+        }
+    }
+}

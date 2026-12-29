@@ -1,0 +1,203 @@
+# 基础编排文件：定义全部 10 个服务、两个网络及健康检查
+# 通过 docker-compose.dev.yml / test.yml / prod.yml 进行环境覆盖
+services:
+  # PostgreSQL（带 pgvector 扩展），存储任务、事件与向量数据
+  postgres:
+    image: pgvector/pgvector:pg18
+    environment:
+      # 数据库名、用户名、密码均可通过环境变量覆盖，默认均为 wcow
+      POSTGRES_DB: ${POSTGRES_DB:-wcow}
+      POSTGRES_USER: ${POSTGRES_USER:-wcow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wcow}
+    networks:
+      - wcow-internal
+    healthcheck:
+      # 使用 pg_isready 探活，依赖方通过 service_healthy 等待其就绪
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wcow} -d ${POSTGRES_DB:-wcow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Redis 缓存与状态存储，启用密码认证
+  redis:
+    image: redis:8-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-wcow}
+    # 启动时通过 --requirepass 指定访问密码
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wcow}"]
+    networks:
+      - wcow-internal
+    healthcheck:
+      # 携带密码执行 ping，输出包含 PONG 视为健康
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-wcow} ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # RabbitMQ 消息队列（含管理界面），负责事件与任务消息分发
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-wcow}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-wcow}
+    networks:
+      - wcow-internal
+    healthcheck:
+      # 通过 rabbitmq-diagnostics ping 检查节点存活
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # Java 平台应用服务，对外暴露 8080 端口
+  platform-app:
+    build:
+      context: ../../services/platform-java
+      dockerfile: platform-app/Dockerfile
+    environment:
+      WCOW_ENV: ${WCOW_ENV:-dev}
+    ports:
+      - "8080:8080"
+    networks:
+      # 同时接入边缘网络与内部网络，便于对外提供 API 并访问中间件
+      - wcow-edge
+      - wcow-internal
+    depends_on:
+      # 等待三个中间件全部健康后再启动
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      # 调用应用健康检查接口判断服务可用性
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/v1/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Java 平台网关，对外暴露 8081 端口，负责路由与聚合 MCP 服务
+  platform-gateway:
+    build:
+      context: ../../services/platform-java
+      dockerfile: platform-gateway/Dockerfile
+    environment:
+      WCOW_ENV: ${WCOW_ENV:-dev}
+    ports:
+      - "8081:8081"
+    networks:
+      - wcow-edge
+      - wcow-internal
+    depends_on:
+      # 等待三个 MCP 服务健康后再启动网关
+      mcp-code:
+        condition: service_healthy
+      mcp-intel:
+        condition: service_healthy
+      mcp-sandbox:
+        condition: service_healthy
+    healthcheck:
+      # 通过 Spring Actuator 健康端点探活
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Python 编排服务，负责智能体任务编排与事件流转
+  orchestrator:
+    build:
+      context: ../..
+      dockerfile: services/orchestrator-python/Dockerfile
+    environment:
+      WCOW_ENV: ${WCOW_ENV:-dev}
+    networks:
+      - wcow-internal
+    depends_on:
+      # 依赖平台网关健康后启动
+      platform-gateway:
+        condition: service_healthy
+    healthcheck:
+      # 使用 Python 标准库请求 /health 端点，无需额外安装 curl
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Go 代码检索 MCP 服务
+  mcp-code:
+    build:
+      context: ../../services/mcp-code-go
+      dockerfile: Dockerfile
+    environment:
+      WCOW_ENV: ${WCOW_ENV:-dev}
+    networks:
+      - wcow-internal
+    healthcheck:
+      # 使用 busybox wget 请求 /healthz
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9101/healthz || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Python 情报/检索 MCP 服务
+  mcp-intel:
+    build:
+      context: ../..
+      dockerfile: services/mcp-intel-python/Dockerfile
+    environment:
+      WCOW_ENV: ${WCOW_ENV:-dev}
+    networks:
+      - wcow-internal
+    healthcheck:
+      # 使用 Python 标准库请求 /healthz
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9102/healthz')\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Rust 沙箱 MCP 服务，负责隔离执行代码
+  mcp-sandbox:
+    build:
+      context: ../../services/mcp-sandbox-rust
+      dockerfile: Dockerfile
+    environment:
+      WCOW_ENV: ${WCOW_ENV:-dev}
+    networks:
+      - wcow-internal
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9103/healthz || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Next.js 前端服务，对外暴露 3000 端口
+  web:
+    build:
+      context: ../..
+      dockerfile: services/web/Dockerfile
+    environment:
+      WCOW_ENV: ${WCOW_ENV:-dev}
+    ports:
+      - "3000:3000"
+    networks:
+      # 仅接入边缘网络，由平台应用提供服务端依赖
+      - wcow-edge
+    depends_on:
+      # 等待平台应用健康后再启动
+      platform-app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+# 网络定义：
+# wcow-edge 承载对外暴露的服务（platform-app、platform-gateway、web）
+# wcow-internal 承载中间件与内部服务间通信
+networks:
+  wcow-edge:
+    driver: bridge
+  wcow-internal:
+    driver: bridge

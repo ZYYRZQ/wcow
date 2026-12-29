@@ -1,0 +1,5 @@
+[tool.uv.workspace]
+members = ["tools/repo-tools", "services/orchestrator-python", "services/mcp-intel-python"]
+
+[tool.uv]
+package = false

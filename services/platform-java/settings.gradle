@@ -1,0 +1,25 @@
+// Gradle 设置脚本：配置插件与依赖仓库镜像，并声明参与构建的子模块。
+pluginManagement {
+    repositories {
+        // 插件仓库优先使用阿里云镜像，其次为 Gradle 官方插件门户
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    // 禁止在子模块脚本中单独声明仓库，统一由此处管理
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        // 依赖仓库依次使用阿里云、华为云镜像与 Maven Central
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        maven { url 'https://repo.huaweicloud.com/repository/maven/' }
+        mavenCentral()
+    }
+}
+
+// 根项目名称
+rootProject.name = 'wcow-platform'
+
+// 包含的子模块：公共错误模型、平台网关、平台应用
+include 'platform-common', 'platform-gateway', 'platform-app'

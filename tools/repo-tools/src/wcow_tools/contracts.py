@@ -1,0 +1,540 @@
+"""契约校验模块。
+
+负责读取 ``contracts`` 目录下的 MCP 工具契约、错误示例、事件示例、
+AsyncAPI 与 OpenAPI 文档，并按仓库规范进行结构与语义校验。
+校验失败时返回错误消息列表，由 CLI 汇总输出。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+from jsonschema import Draft202012Validator
+
+# 六类标准事件类型，顺序与契约文档保持一致
+EVENT_TYPES = (
+    "task.started",
+    "agent.lifecycle",
+    "tool.called",
+    "tool.returned",
+    "human.waiting",
+    "task.finished",
+)
+
+# 事件类型到 payload schema 文件名的映射
+PAYLOAD_SCHEMAS = {
+    "task.started": "task-started.schema.json",
+    "agent.lifecycle": "agent-lifecycle.schema.json",
+    "tool.called": "tool-called.schema.json",
+    "tool.returned": "tool-returned.schema.json",
+    "human.waiting": "human-waiting.schema.json",
+    "task.finished": "task-finished.schema.json",
+}
+
+# 允许在工具契约中声明的服务名
+SERVICES = ("mcp-code", "mcp-intel", "mcp-sandbox", "gateway")
+
+# 错误码到 (HTTP 状态码, 是否可重试) 的映射
+ERROR_CODES: dict[str, tuple[int, bool]] = {
+    "INVALID_ARGUMENT": (400, False),
+    "UNAUTHENTICATED": (401, False),
+    "PERMISSION_DENIED": (403, False),
+    "NOT_FOUND": (404, False),
+    "CONFLICT": (409, False),
+    "RATE_LIMITED": (429, True),
+    "INTERNAL": (500, False),
+    "NOT_IMPLEMENTED": (501, False),
+    "UPSTREAM_ERROR": (502, True),
+    "CIRCUIT_OPEN": (503, True),
+    "TIMEOUT": (504, True),
+    "PATH_OUT_OF_ROOT": (400, False),
+    "SANDBOX_TIMEOUT": (400, False),
+    "SANDBOX_RESOURCE_EXCEEDED": (400, False),
+    "SANDBOX_NETWORK_DENIED": (400, False),
+    "SANDBOX_ISOLATION_VIOLATION": (400, False),
+}
+
+# OpenAPI 路径项中允许的 HTTP 方法（小写）
+HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
+
+# RESTful 路径中禁止出现的动词段（动作应由 HTTP 方法表达）
+VERB_SEGMENTS = {
+    "abort",
+    "activate",
+    "approve",
+    "cancel",
+    "create",
+    "deactivate",
+    "delete",
+    "download",
+    "execute",
+    "get",
+    "list",
+    "login",
+    "logout",
+    "refresh",
+    "register",
+    "reject",
+    "reset",
+    "run",
+    "search",
+    "start",
+    "stop",
+    "update",
+    "upload",
+}
+
+# 允许使用单数形式的特殊资源段
+ALLOWED_SINGLETON_SEGMENTS = {"current", "health"}
+
+# 错误响应必须引用的公共错误 schema 相对路径后缀
+ERROR_SCHEMA_SUFFIX = "common/error.schema.json"
+
+
+def load_tools(contracts_dir: Path) -> list[dict[str, Any]]:
+    """加载全部 MCP 工具契约。
+
+    参数：
+        contracts_dir: 契约根目录。
+    返回：
+        按文件名排序的工具契约 JSON 对象列表。
+    """
+    tools_dir = Path(contracts_dir) / "mcp" / "tools"
+    tools: list[dict[str, Any]] = []
+    for path in sorted(tools_dir.glob("*.json")):
+        tools.append(json.loads(path.read_text(encoding="utf-8")))
+    return tools
+
+
+def tools_by_service(contracts_dir: Path, service: str) -> list[dict[str, Any]]:
+    """筛选指定服务的工具契约并按工具名排序。
+
+    参数：
+        contracts_dir: 契约根目录。
+        service: 服务标识，例如 ``mcp-code``。
+    返回：
+        属于该服务的工具契约列表。
+    """
+    tools = [tool for tool in load_tools(contracts_dir) if tool.get("service") == service]
+    return sorted(tools, key=lambda tool: tool["name"])
+
+
+def _errors_from_validator(validator: Draft202012Validator, instance: Any, label: str) -> list[str]:
+    """将 jsonschema 校验错误整理为可读字符串列表。
+
+    参数：
+        validator: 已加载 schema 的校验器。
+        instance: 待校验的数据对象。
+        label: 错误消息前缀，用于标识来源文件或片段。
+    返回：
+        形如 ``label: 路径: 错误信息`` 的错误列表，按字段路径排序保证输出稳定。
+    """
+    errors: list[str] = []
+    for error in sorted(validator.iter_errors(instance), key=lambda e: list(e.absolute_path)):
+        # 空路径表示错误发生在根对象上
+        location = "/".join(str(part) for part in error.absolute_path) or "<root>"
+        errors.append(f"{label}: {location}: {error.message}")
+    return errors
+
+
+def _resolve_local_ref(openapi: dict[str, Any], ref: str) -> Any:
+    """解析 OpenAPI 文档内的本地 JSON Pointer 引用。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象。
+        ref: 形如 ``#/components/...`` 的本地引用。
+    返回：
+        引用指向的对象；引用非本地或路径不存在时返回 None。
+    """
+    # 仅支持文档内引用，外部引用直接视为无法解析
+    if not ref.startswith("#/"):
+        return None
+    current: Any = openapi
+    for part in ref[2:].split("/"):
+        if not isinstance(current, dict) or part not in current:
+            return None
+        current = current[part]
+    return current
+
+
+def _response_schema_refs(openapi: dict[str, Any], response: Any) -> list[str]:
+    """提取响应对象中各媒体类型 schema 的 ``$ref``。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象，用于解析响应级 ``$ref``。
+        response: 响应定义，可能是内联对象或 ``$ref`` 引用。
+    返回：
+        响应 content 下各媒体类型 schema 的引用字符串列表。
+    """
+    if isinstance(response, dict) and "$ref" in response:
+        response = _resolve_local_ref(openapi, str(response["$ref"]))
+    if not isinstance(response, dict):
+        return []
+    refs: list[str] = []
+    content = response.get("content")
+    if isinstance(content, dict):
+        for media in content.values():
+            if isinstance(media, dict):
+                schema = media.get("schema")
+                if isinstance(schema, dict) and "$ref" in schema:
+                    refs.append(str(schema["$ref"]))
+    return refs
+
+
+def _is_error_schema_ref(ref: str) -> bool:
+    """判断 schema 引用是否指向公共错误 schema。
+
+    参数：
+        ref: schema 引用字符串。
+    返回：
+        规范化路径后以 ``common/error.schema.json`` 结尾时返回 True。
+    """
+    return ref.replace("\\", "/").endswith(ERROR_SCHEMA_SUFFIX)
+
+
+def _check_path(path: str) -> list[str]:
+    """校验单条 OpenAPI 路径是否符合 RESTful 规范。
+
+    参数：
+        path: OpenAPI 中的路径字符串。
+    返回：
+        该路径违反规范产生的错误消息列表。
+    """
+    errors: list[str] = []
+    # MCP 协议端点不纳入 RESTful 规范约束
+    if path.startswith("/mcp"):
+        return errors
+    if not path.startswith("/api/v1/") and path != "/api/v1":
+        errors.append(f"paths {path}: must start with /api/v1")
+        return errors
+    # 去掉前缀后按 / 切分为路径段，忽略空段
+    remainder = path[len("/api/v1") :].strip("/")
+    segments = [segment for segment in remainder.split("/") if segment]
+    static_segments: list[str] = []
+    for segment in segments:
+        # 以花括号包裹的段视为路径参数
+        if segment.startswith("{") or segment.endswith("}"):
+            if not re.fullmatch(r"\{[A-Za-z][A-Za-z0-9]*\}", segment):
+                errors.append(f"paths {path}: invalid path parameter segment '{segment}'")
+            continue
+        static_segments.append(segment)
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", segment):
+            errors.append(f"paths {path}: segment '{segment}' is not lowercase kebab-case")
+        elif segment in VERB_SEGMENTS:
+            errors.append(f"paths {path}: verb segment '{segment}' is not allowed")
+        elif not segment.endswith("s") and segment not in ALLOWED_SINGLETON_SEGMENTS:
+            errors.append(f"paths {path}: collection resource '{segment}' must be plural")
+    # 静态资源段最多两层，避免过度嵌套
+    if len(static_segments) > 2:
+        errors.append(f"paths {path}: nesting depth {len(static_segments)} exceeds 2")
+    return errors
+
+
+def _check_operation(
+    openapi: dict[str, Any], path: str, method: str, operation: dict[str, Any]
+) -> list[str]:
+    """校验单个 HTTP 操作的状态码、请求体与错误响应约定。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象，用于解析响应 ``$ref``。
+        path: 操作所属路径。
+        method: 小写 HTTP 方法名。
+        operation: 操作定义对象。
+    返回：
+        该操作违反规范产生的错误消息列表。
+    """
+    errors: list[str] = []
+    # MCP 协议端点不纳入 RESTful 规范约束
+    if path.startswith("/mcp"):
+        return errors
+    responses = operation.get("responses") or {}
+    if not isinstance(responses, dict):
+        return [f"paths {path} {method}: responses must be an object"]
+    keys = {str(key) for key in responses}
+    if method == "get" and "requestBody" in operation:
+        errors.append(f"paths {path} get: requestBody is not allowed")
+    if method == "post":
+        # POST 创建类操作必须声明 201 或 202，并携带 Location 响应头
+        created = [key for key in ("201", "202") if key in keys]
+        if not created:
+            errors.append(f"paths {path} post: must declare 201 or 202 response")
+        else:
+            has_location = False
+            for key in created:
+                response = responses.get(key)
+                if isinstance(response, dict) and "$ref" in response:
+                    response = _resolve_local_ref(openapi, str(response["$ref"]))
+                if isinstance(response, dict):
+                    headers = response.get("headers") or {}
+                    if isinstance(headers, dict) and "Location" in headers:
+                        has_location = True
+            if not has_location:
+                errors.append(f"paths {path} post: 201/202 response must declare Location header")
+    if method == "delete":
+        if "204" not in keys and "202" not in keys:
+            errors.append(f"paths {path} delete: must declare 204 or 202 response")
+    for key in sorted(keys):
+        # 仅检查 4xx / 5xx 错误响应
+        if not key or key[0] not in "45":
+            continue
+        response = responses.get(key)
+        refs = _response_schema_refs(openapi, response)
+        if not any(_is_error_schema_ref(ref) for ref in refs):
+            errors.append(
+                f"paths {path} {method} {key}: response must reference {ERROR_SCHEMA_SUFFIX}"
+            )
+    return errors
+
+
+def check_openapi_restful(openapi: dict[str, Any]) -> list[str]:
+    """对整个 OpenAPI 文档执行 RESTful 规范校验。
+
+    参数：
+        openapi: 解析后的 OpenAPI 文档对象。
+    返回：
+        所有路径与操作违反规范产生的错误消息列表。
+    """
+    errors: list[str] = []
+    paths = openapi.get("paths") or {}
+    if not isinstance(paths, dict):
+        return ["openapi: paths must be an object"]
+    for path, item in paths.items():
+        errors.extend(_check_path(path))
+        if not isinstance(item, dict):
+            errors.append(f"paths {path}: path item must be an object")
+            continue
+        for method, operation in item.items():
+            # 跳过非 HTTP 方法字段（如 parameters、summary）
+            if method.lower() not in HTTP_METHODS or not isinstance(operation, dict):
+                continue
+            errors.extend(_check_operation(openapi, path, method.lower(), operation))
+    return errors
+
+
+def _check_tools(contracts_dir: Path) -> list[str]:
+    """校验 MCP 工具契约文件。
+
+    参数：
+        contracts_dir: 契约根目录。
+    返回：
+        工具契约在 schema、命名、去重与服务名方面产生的错误列表。
+    """
+    errors: list[str] = []
+    schema = json.loads((contracts_dir / "mcp" / "tool.schema.json").read_text(encoding="utf-8"))
+    validator = Draft202012Validator(schema)
+    tools_dir = contracts_dir / "mcp" / "tools"
+    # 记录已出现的工具名到相对文件路径的映射，用于检测重名
+    seen_names: dict[str, str] = {}
+    for path in sorted(tools_dir.glob("*.json")):
+        rel = path.relative_to(contracts_dir).as_posix()
+        try:
+            tool = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            errors.append(f"{rel}: invalid json: {exc}")
+            continue
+        errors.extend(_errors_from_validator(validator, tool, rel))
+        if not isinstance(tool, dict):
+            continue
+        name = tool.get("name")
+        if isinstance(name, str):
+            if name != path.stem:
+                errors.append(f"{rel}: name '{name}' does not match file name '{path.stem}'")
+            if name in seen_names:
+                errors.append(f"{rel}: duplicate tool name '{name}' also in {seen_names[name]}")
+            else:
+                seen_names[name] = rel
+        service = tool.get("service")
+        if isinstance(service, str) and service not in SERVICES:
+            errors.append(f"{rel}: unknown service '{service}'")
+    return errors
+
+
+def _check_errors(contracts_dir: Path) -> list[str]:
+    """校验公共错误示例与错误码定义的完整性。
+
+    参数：
+        contracts_dir: 契约根目录。
+    返回：
+        错误示例在 schema、retryable 一致性及错误码覆盖方面产生的错误列表。
+    """
+    errors: list[str] = []
+    schema_path = contracts_dir / "common" / "error.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    validator = Draft202012Validator(schema)
+    examples_path = contracts_dir / "common" / "examples" / "errors.json"
+    rel = examples_path.relative_to(contracts_dir).as_posix()
+    samples = json.loads(examples_path.read_text(encoding="utf-8"))
+    for index, sample in enumerate(samples):
+        errors.extend(_errors_from_validator(validator, sample, f"{rel}[{index}]"))
+        # 示例中 retryable 必须与错误码表中的定义一致
+        if isinstance(sample, dict) and sample.get("code") in ERROR_CODES:
+            _, retryable = ERROR_CODES[sample["code"]]
+            if sample.get("retryable") != retryable:
+                errors.append(f"{rel}[{index}]: retryable mismatch for {sample.get('code')}")
+    covered = {sample.get("code") for sample in samples if isinstance(sample, dict)}
+    missing = sorted(set(ERROR_CODES) - covered)
+    if missing:
+        errors.append(f"{rel}: missing error codes {', '.join(missing)}")
+    return errors
+
+
+def _check_events(contracts_dir: Path) -> list[str]:
+    """校验事件示例符合事件信封与 payload schema。
+
+    参数：
+        contracts_dir: 契约根目录。
+    返回：
+        事件示例在 JSON 解析、信封结构、事件类型及 payload 方面产生的错误列表。
+    """
+    errors: list[str] = []
+    envelope_schema = json.loads(
+        (contracts_dir / "events" / "event-envelope.schema.json").read_text(encoding="utf-8")
+    )
+    envelope_validator = Draft202012Validator(envelope_schema)
+    payload_validators: dict[str, Draft202012Validator] = {}
+    for event_type, filename in PAYLOAD_SCHEMAS.items():
+        schema = json.loads(
+            (contracts_dir / "events" / "payloads" / filename).read_text(encoding="utf-8")
+        )
+        payload_validators[event_type] = Draft202012Validator(schema)
+    for path in sorted((contracts_dir / "events" / "examples").glob("*.json")):
+        rel = path.relative_to(contracts_dir).as_posix()
+        try:
+            event = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            errors.append(f"{rel}: invalid json: {exc}")
+            continue
+        errors.extend(_errors_from_validator(envelope_validator, event, rel))
+        if not isinstance(event, dict):
+            continue
+        event_type = event.get("type")
+        # 未登记的事件类型无法匹配 payload schema，直接报错并跳过后续校验
+        if event_type not in payload_validators:
+            errors.append(f"{rel}: unknown event type '{event_type}'")
+            continue
+        payload = event.get("payload")
+        errors.extend(_errors_from_validator(payload_validators[event_type], payload, f"{rel}#payload"))
+    return errors
+
+
+def _check_asyncapi(contracts_dir: Path) -> list[str]:
+    """校验 AsyncAPI 文档的版本与事件流频道定义。
+
+    参数：
+        contracts_dir: 契约根目录。
+    返回：
+        AsyncAPI 文档在 YAML 解析、版本、频道及消息集合方面产生的错误列表。
+    """
+    errors: list[str] = []
+    path = contracts_dir / "events" / "asyncapi.yaml"
+    rel = path.relative_to(contracts_dir).as_posix()
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        return [f"{rel}: invalid yaml: {exc}"]
+    if not isinstance(document, dict):
+        return [f"{rel}: must be a mapping"]
+    if document.get("asyncapi") != "3.0.0":
+        errors.append(f"{rel}: asyncapi must be 3.0.0")
+    channels = document.get("channels") or {}
+    # 查找地址为 events.stream 的频道定义
+    stream = None
+    for channel in channels.values():
+        if isinstance(channel, dict) and channel.get("address") == "events.stream":
+            stream = channel
+            break
+    if stream is None:
+        errors.append(f"{rel}: missing channel with address events.stream")
+        return errors
+    components = document.get("components") or {}
+    messages = components.get("messages") or {}
+    names: set[str] = set()
+    channel_messages = stream.get("messages") or {}
+    for message in channel_messages.values():
+        # 频道消息通常通过 $ref 引用 components.messages，这里解析出真实消息对象
+        if isinstance(message, dict) and "$ref" in message:
+            ref = str(message["$ref"])
+            key = ref.rsplit("/", 1)[-1]
+            message = messages.get(key) if isinstance(messages, dict) else None
+        if isinstance(message, dict) and isinstance(message.get("name"), str):
+            names.add(message["name"])
+    missing = [event_type for event_type in EVENT_TYPES if event_type not in names]
+    extra = sorted(names - set(EVENT_TYPES))
+    if missing:
+        errors.append(f"{rel}: channel events.stream missing messages {', '.join(missing)}")
+    if extra:
+        errors.append(f"{rel}: channel events.stream has unknown messages {', '.join(extra)}")
+    return errors
+
+
+def _check_openapi(contracts_dir: Path) -> list[str]:
+    """校验 HTTP OpenAPI 文档的结构与通用约定。
+
+    参数：
+        contracts_dir: 契约根目录。
+    返回：
+        OpenAPI 文档在 YAML 解析、版本、安全方案、服务器、操作字段及响应方面产生的错误列表。
+    """
+    errors: list[str] = []
+    path = contracts_dir / "http" / "openapi.yaml"
+    rel = path.relative_to(contracts_dir).as_posix()
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        return [f"{rel}: invalid yaml: {exc}"]
+    if not isinstance(document, dict):
+        return [f"{rel}: must be a mapping"]
+    version = str(document.get("openapi", ""))
+    if not version.startswith("3.1."):
+        errors.append(f"{rel}: openapi must be 3.1.x")
+    security_schemes = (document.get("components") or {}).get("securitySchemes") or {}
+    if not isinstance(security_schemes, dict) or "bearerAuth" not in security_schemes:
+        errors.append(f"{rel}: components.securitySchemes must declare bearerAuth")
+    servers = document.get("servers") or []
+    urls = {server.get("url") for server in servers if isinstance(server, dict)}
+    if "http://localhost:8080" not in urls:
+        errors.append(f"{rel}: servers must include http://localhost:8080")
+    paths = document.get("paths") or {}
+    if isinstance(paths, dict):
+        for path_key, item in paths.items():
+            if not isinstance(item, dict):
+                continue
+            for method, operation in item.items():
+                # 跳过非 HTTP 方法字段
+                if method.lower() not in HTTP_METHODS or not isinstance(operation, dict):
+                    continue
+                label = f"{rel}: {method.upper()} {path_key}"
+                for field in ("operationId", "tags", "summary"):
+                    if not operation.get(field):
+                        errors.append(f"{label}: missing {field}")
+                responses = operation.get("responses") or {}
+                keys = {str(key) for key in responses} if isinstance(responses, dict) else set()
+                if not any(key.startswith("2") for key in keys):
+                    errors.append(f"{label}: missing success response")
+                # 未实现接口统一返回 501，契约中必须显式声明
+                if "501" not in keys:
+                    errors.append(f"{label}: missing 501 response")
+    errors.extend(f"{rel}: {error}" for error in check_openapi_restful(document))
+    return errors
+
+
+def check_contracts(contracts_dir: Path) -> list[str]:
+    """契约校验总入口。
+
+    参数：
+        contracts_dir: 契约根目录。
+    返回：
+        汇总工具、错误、事件、AsyncAPI、OpenAPI 五类校验后的全部错误消息。
+    """
+    contracts_dir = Path(contracts_dir)
+    errors: list[str] = []
+    errors.extend(_check_tools(contracts_dir))
+    errors.extend(_check_errors(contracts_dir))
+    errors.extend(_check_events(contracts_dir))
+    errors.extend(_check_asyncapi(contracts_dir))
+    errors.extend(_check_openapi(contracts_dir))
+    return errors

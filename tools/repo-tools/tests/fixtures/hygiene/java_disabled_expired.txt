@@ -1,0 +1,7 @@
+class DemoTest {
+    @Disabled("2020-01-01 过期原因")
+    @Test
+    void disabledTest() {
+        assertTrue(true);
+    }
+}

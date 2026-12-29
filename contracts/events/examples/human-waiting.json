@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.0.0",
+  "eventId": "evt-5",
+  "taskId": "task-1",
+  "projectId": "project-1",
+  "agentId": "agent-1",
+  "seq": 5,
+  "type": "human.waiting",
+  "ts": "2026-01-01T00:00:04Z",
+  "payload": {
+    "agentId": "agent-1",
+    "interruptId": "interrupt-1",
+    "reason": "Approve patch",
+    "options": ["approve", "reject"]
+  }
+}

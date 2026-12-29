@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.0.0",
+  "eventId": "evt-2",
+  "taskId": "task-1",
+  "projectId": "project-1",
+  "agentId": "agent-1",
+  "seq": 2,
+  "type": "agent.lifecycle",
+  "ts": "2026-01-01T00:00:01Z",
+  "payload": {
+    "agentId": "agent-1",
+    "action": "start",
+    "role": "coder",
+    "tools": ["read_file", "write_file"]
+  }
+}

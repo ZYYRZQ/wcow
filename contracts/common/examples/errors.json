@@ -1,0 +1,114 @@
+[
+  {
+    "code": "INVALID_ARGUMENT",
+    "message": "参数非法",
+    "traceId": "trace-1",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "UNAUTHENTICATED",
+    "message": "未认证",
+    "traceId": "trace-2",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "PERMISSION_DENIED",
+    "message": "无权限",
+    "traceId": "trace-3",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "NOT_FOUND",
+    "message": "资源不存在",
+    "traceId": "trace-4",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "CONFLICT",
+    "message": "资源冲突",
+    "traceId": "trace-5",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "RATE_LIMITED",
+    "message": "请求过于频繁",
+    "traceId": "trace-6",
+    "retryable": true,
+    "details": null
+  },
+  {
+    "code": "INTERNAL",
+    "message": "服务内部错误",
+    "traceId": "trace-7",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "NOT_IMPLEMENTED",
+    "message": "未实现",
+    "traceId": "trace-8",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "UPSTREAM_ERROR",
+    "message": "上游错误",
+    "traceId": "trace-9",
+    "retryable": true,
+    "details": null
+  },
+  {
+    "code": "CIRCUIT_OPEN",
+    "message": "熔断打开",
+    "traceId": "trace-10",
+    "retryable": true,
+    "details": null
+  },
+  {
+    "code": "TIMEOUT",
+    "message": "请求超时",
+    "traceId": "trace-11",
+    "retryable": true,
+    "details": null
+  },
+  {
+    "code": "PATH_OUT_OF_ROOT",
+    "message": "路径越界",
+    "traceId": "trace-12",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "SANDBOX_TIMEOUT",
+    "message": "沙箱执行超时",
+    "traceId": "trace-13",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "SANDBOX_RESOURCE_EXCEEDED",
+    "message": "沙箱资源超限",
+    "traceId": "trace-14",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "SANDBOX_NETWORK_DENIED",
+    "message": "沙箱网络禁止",
+    "traceId": "trace-15",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "SANDBOX_ISOLATION_VIOLATION",
+    "message": "沙箱隔离违规",
+    "traceId": "trace-16",
+    "retryable": false,
+    "details": null
+  }
+]

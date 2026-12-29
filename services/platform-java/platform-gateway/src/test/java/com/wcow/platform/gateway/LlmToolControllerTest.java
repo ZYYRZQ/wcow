@@ -1,0 +1,121 @@
+package com.wcow.platform.gateway;
+
+import com.wcow.platform.gateway.contract.ToolCatalogGen;
+import com.wcow.platform.gateway.llm.LlmToolController;
+import com.wcow.platform.gateway.web.GatewayExceptionHandler;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.reactive.server.WebTestClient;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * {@link LlmToolController} 的单元测试。
+ *
+ * <p>验证 /mcp/llm 端点的 tools/list、tools/call 与非法 JSON 请求处理行为。
+ */
+class LlmToolControllerTest {
+
+  /** 测试用 Jackson ObjectMapper。 */
+  private ObjectMapper objectMapper;
+
+  /** 绑定控制器与异常处理器的测试客户端。 */
+  private WebTestClient webTestClient;
+
+  /** 每个测试前初始化 ObjectMapper 并构建 WebTestClient。 */
+  @BeforeEach
+  void setUp() {
+    objectMapper = JsonMapper.builder().build();
+    webTestClient =
+        WebTestClient.bindToController(new LlmToolController(objectMapper))
+            .controllerAdvice(new GatewayExceptionHandler())
+            .build();
+  }
+
+  /**
+   * 验证 tools/list 返回唯一的 llm_chat 工具，且输入输出 schema 与生成描述符一致。
+   *
+   * @throws Exception 解析响应体失败
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  void toolsListReturnsLlmChatDescriptor() throws Exception {
+    byte[] body =
+        webTestClient
+            .post()
+            .uri("/mcp/llm")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .expectBody()
+            .returnResult()
+            .getResponseBody();
+
+    Map<String, Object> response = objectMapper.readValue(body, Map.class);
+    Map<String, Object> result = (Map<String, Object>) response.get("result");
+    List<Map<String, Object>> tools = (List<Map<String, Object>>) result.get("tools");
+    Assertions.assertEquals(1, tools.size());
+    Map<String, Object> tool = tools.get(0);
+    Assertions.assertEquals("llm_chat", tool.get("name"));
+    Map<String, Object> descriptor =
+        objectMapper.readValue(ToolCatalogGen.LLM_CHAT_DESCRIPTOR_JSON, Map.class);
+    Assertions.assertEquals(descriptor.get("inputSchema"), tool.get("inputSchema"));
+    Assertions.assertEquals(descriptor.get("outputSchema"), tool.get("outputSchema"));
+  }
+
+  /**
+   * 验证 tools/call 返回 isError 为 true 且错误码为 NOT_IMPLEMENTED 的结果。
+   *
+   * @throws Exception 解析响应体失败
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  void toolsCallReturnsNotImplementedError() throws Exception {
+    String request =
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\","
+            + "\"params\":{\"name\":\"llm_chat\",\"arguments\":{}}}";
+    byte[] body =
+        webTestClient
+            .post()
+            .uri("/mcp/llm")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(request)
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .expectBody()
+            .returnResult()
+            .getResponseBody();
+
+    Map<String, Object> response = objectMapper.readValue(body, Map.class);
+    Map<String, Object> result = (Map<String, Object>) response.get("result");
+    Assertions.assertEquals(true, result.get("isError"));
+    List<Map<String, Object>> content = (List<Map<String, Object>>) result.get("content");
+    Map<String, Object> error =
+        objectMapper.readValue((String) content.get(0).get("text"), Map.class);
+    Assertions.assertEquals("NOT_IMPLEMENTED", error.get("code"));
+    Assertions.assertEquals(false, error.get("retryable"));
+  }
+
+  /** 验证非法 JSON 请求体返回 400 的 INVALID_ARGUMENT 错误响应。 */
+  @Test
+  void invalidJsonReturnsInvalidArgument() {
+    webTestClient
+        .post()
+        .uri("/mcp/llm")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("not-json")
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("INVALID_ARGUMENT");
+  }
+}

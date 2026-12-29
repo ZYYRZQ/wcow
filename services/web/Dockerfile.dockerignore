@@ -1,0 +1,9 @@
+**
+!package.json
+!pnpm-workspace.yaml
+!pnpm-lock.yaml
+!services/web/**
+services/web/node_modules
+services/web/.next
+services/web/coverage
+services/web/tsconfig.tsbuildinfo
