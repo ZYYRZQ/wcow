@@ -1,5 +1,7 @@
 # 基础编排文件：定义全部 10 个服务、两个网络及健康检查
 # 通过 docker-compose.dev.yml / test.yml / prod.yml 进行环境覆盖
+# 项目名统一为 wcow（容器名形如 wcow-web-1），test 覆盖文件可单独覆盖为 wcow-test
+name: wcow
 services:
   # PostgreSQL（带 pgvector 扩展），存储任务、事件与向量数据
   postgres:
@@ -188,7 +190,7 @@ services:
       platform-app:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000 || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 30

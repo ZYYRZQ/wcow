@@ -82,12 +82,12 @@ platform-app :8080 ─→ web :3000
 | `infra/compose/.env-test` | test | 已填测试默认值，启动时用 `--env-file` 加载 |
 | `infra/compose/.env-prod` | prod | 生产占位，部署前逐项填写真实值，真实密钥不得提交仓库 |
 
-#### dev 环境（发布中间件端口，便于本地调试）
+#### dev 环境（发布中间件端口，项目名 `wcow`，便于本地调试）
+
+启动（一行命令）：
 
 ```bash
 docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml up -d --build --wait
-uv run --package wcow-repo-tools wcow-tools smoke-compose
-docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml down -v
 ```
 
 访问地址：
@@ -102,10 +102,24 @@ docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose
 | Redis | localhost:6379 |
 | RabbitMQ | localhost:5672 |
 
+验证与停止（可选）：
+
+```bash
+uv run --package wcow-repo-tools wcow-tools smoke-compose
+docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml down -v
+```
+
 #### test 环境（不发布中间件端口，项目名 `wcow-test`，镜像 tag `:test`）
+
+启动（一行命令）：
 
 ```bash
 docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
+```
+
+验证与停止（可选）：
+
+```bash
 uv run --package wcow-repo-tools wcow-tools smoke-compose
 docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml down -v
 ```

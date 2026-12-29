@@ -25,6 +25,6 @@
 
 ## 4. 环境
 
-- dev 环境：`infra/compose/docker-compose.yml` + `docker-compose.dev.yml`。
+- dev 环境：`infra/compose/docker-compose.yml` + `docker-compose.dev.yml`，项目名 `wcow`。
 - test 环境：`infra/compose/docker-compose.yml` + `docker-compose.test.yml`，项目名 `wcow-test`。
 - prod 环境仅保留配置占位，不执行部署。

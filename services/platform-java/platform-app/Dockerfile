@@ -1,5 +1,5 @@
 # platform-app 多阶段构建镜像：构建阶段使用 Gradle 与 JDK 25 编译打包，运行阶段使用 JRE 25。
-FROM gradle:9-jdk-25 AS build
+FROM gradle:9-jdk25 AS build
 
 # 构建工作目录
 WORKDIR /workspace

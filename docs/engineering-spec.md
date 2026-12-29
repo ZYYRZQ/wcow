@@ -10,7 +10,7 @@
 
 ## 2. Compose 启动
 
-- base：`infra/compose/docker-compose.yml`，10 个容器：`postgres`、`redis`、`rabbitmq`、`platform-app`、`platform-gateway`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`。
+- base：`infra/compose/docker-compose.yml`，项目名 `wcow`（容器名形如 `wcow-web-1`，test 环境由覆盖文件改为 `wcow-test`），10 个容器：`postgres`、`redis`、`rabbitmq`、`platform-app`、`platform-gateway`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`。
 - 网络：`wcow-edge`（web、platform-app、platform-gateway）与 `wcow-internal`（platform-app、platform-gateway、orchestrator、mcp-code、mcp-intel、mcp-sandbox、postgres、redis、rabbitmq）。
 - 仅发布 `web:3000`、`platform-app:8080`、`platform-gateway:8081`；mcp 三服务无 `ports`。
 - 全部服务配置 healthcheck，`depends_on` 使用 `condition: service_healthy`。

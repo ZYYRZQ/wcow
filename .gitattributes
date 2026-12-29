@@ -1,4 +1,6 @@
 * text=auto
+Dockerfile text eol=lf
+.env* text eol=lf
 
 ###### Git
 .gitattributes text eol=lf
