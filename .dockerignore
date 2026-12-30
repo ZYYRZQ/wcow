@@ -13,3 +13,4 @@ node_modules
 temp
 .screenshots
 *.log
+infra/secrets

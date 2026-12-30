@@ -10,6 +10,7 @@
 | 沙箱 MCP | Rust 2024 edition + rmcp + tokio |
 | Web | Next.js 16（App Router）+ React 19 + TypeScript + pnpm 10 + Node 24 LTS |
 | 中间件 | pgvector/pgvector:pg18、redis:8-alpine、rabbitmq:4-management |
+| MCP 协议 | 统一版本 `2025-11-25`，入口校验 `MCP-Protocol-Version` |
 | 测试 | JUnit 5 + ArchUnit、pytest、go test、cargo test、Vitest + Testing Library + ajv |
 
 ## 2. 文档定位与索引
@@ -51,6 +52,7 @@ uv sync
 uv run --package wcow-repo-tools wcow-tools check-contracts
 uv run --package wcow-repo-tools wcow-tools generate-stubs --check
 uv run --package wcow-repo-tools wcow-tools test-hygiene
+uv run --package wcow-repo-tools wcow-tools ci-watch --sha <sha>
 cd services/platform-java && ./gradlew spotlessCheck test --max-workers=1
 cd services/mcp-code-go && go test ./...
 cd services/mcp-sandbox-rust && cargo test
@@ -79,6 +81,7 @@ pnpm --filter wcow-web test
 - 契约冻结后变更必须递增 `schemaVersion`，执行 `wcow-tools generate-stubs` 重新生成四份工具清单，并同步更新各服务契约测试。
 - 错误结构统一 `ErrorDto`：`code`、`message`、`traceId`、`retryable`、`details`；错误码枚举与 `ErrorCode.java` 一致。
 - 事件六类：`task.started`、`agent.lifecycle`、`tool.called`、`tool.returned`、`human.waiting`、`task.finished`。
+- MCP 协议统一版本 `2025-11-25`：`initialize` 校验 `params.protocolVersion`，其余请求校验 `MCP-Protocol-Version` 请求头，不匹配返回 400 `INVALID_ARGUMENT`。
 - 规则细节见 [docs/contract-spec.md](docs/contract-spec.md)。
 
 ## 7. TDD 与测试规则

@@ -3,7 +3,7 @@
 name = "wcow-repo-tools"
 version = "0.1.0"
 requires-python = ">=3.13"
-dependencies = ["jsonschema>=4.23", "pyyaml>=6.0", "pytest>=8.0", "ruff>=0.6"]
+dependencies = ["jsonschema>=4.23", "pyyaml>=6.0", "pytest>=8.0", "ruff>=0.6", "cryptography>=43.0"]
 
 # 暴露 wcow-tools 命令行入口
 [project.scripts]

@@ -42,9 +42,11 @@ public class McpProxyClient {
    * @param body 原始请求体，可为 null
    * @param sessionId 客户端传入的 Mcp-Session-Id，可为空
    * @param accept 客户端传入的 Accept 头，可为空
+   * @param protocolVersion 客户端传入的 MCP-Protocol-Version 头，可为空
    * @return 上游响应包装结果；服务名未配置时以 NOT_FOUND 异常结束
    */
-  public Mono<ProxyResult> forward(String service, String body, String sessionId, String accept) {
+  public Mono<ProxyResult> forward(
+      String service, String body, String sessionId, String accept, String protocolVersion) {
     String url = properties.upstreams().get(service);
     // 未配置对应上游 URL 时返回 NOT_FOUND 平台异常
     if (!StringUtils.hasText(url)) {
@@ -63,6 +65,10 @@ public class McpProxyClient {
     // 客户端携带会话标识时透传给上游
     if (StringUtils.hasText(sessionId)) {
       spec.header("Mcp-Session-Id", sessionId);
+    }
+    // 客户端携带协议版本时透传给上游
+    if (StringUtils.hasText(protocolVersion)) {
+      spec.header(McpProtocolConstant.HEADER, protocolVersion);
     }
     // 请求体为空时以空字符串转发，响应体缺失时按空字符串处理
     return spec.bodyValue(body == null ? "" : body)

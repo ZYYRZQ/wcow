@@ -13,8 +13,11 @@ import urllib.request
 from html.parser import HTMLParser
 from typing import Any
 
-# 冒烟客户端使用的 MCP 协议版本
-MCP_PROTOCOL_VERSION = "2025-06-18"
+# 冒烟客户端使用的 MCP 协议版本，与网关统一版本保持一致
+MCP_PROTOCOL_VERSION = "2025-11-25"
+
+# 传递 MCP 协议版本的请求头名称
+MCP_PROTOCOL_HEADER = "MCP-Protocol-Version"
 
 
 class _EventNodeCounter(HTMLParser):
@@ -63,7 +66,11 @@ def _parse_body(raw: str) -> dict[str, Any]:
 
 
 def mcp_post(
-    base_url: str, service: str, payload: dict[str, Any], session_id: str | None
+    base_url: str,
+    service: str,
+    payload: dict[str, Any],
+    session_id: str | None,
+    protocol_version: str | None = None,
 ) -> tuple[dict[str, Any], str | None]:
     """向网关发送一次 MCP JSON-RPC POST 请求。
 
@@ -72,6 +79,7 @@ def mcp_post(
         service: 目标 MCP 服务标识。
         payload: JSON-RPC 请求体。
         session_id: 已有 MCP 会话 ID，初始化阶段可为 None。
+        protocol_version: 已协商的 MCP 协议版本，请求时写入 MCP-Protocol-Version 请求头。
     返回：
         二元组 ``(解析后的响应体, 新的会话 ID)``；HTTP 错误时也会尽量解析响应体。
     """
@@ -83,6 +91,8 @@ def mcp_post(
     }
     if session_id:
         headers["Mcp-Session-Id"] = session_id
+    if protocol_version:
+        headers[MCP_PROTOCOL_HEADER] = protocol_version
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -101,16 +111,16 @@ def mcp_post(
         return parsed, new_session
 
 
-def _initialize(base_url: str, service: str) -> str | None:
-    """与指定 MCP 服务完成初始化握手。
+def _initialize(base_url: str, service: str) -> tuple[str | None, str]:
+    """与指定 MCP 服务完成初始化握手并校验协商版本。
 
     参数：
         base_url: 网关基础地址。
         service: 目标 MCP 服务标识。
     返回：
-        MCP 会话 ID，服务未下发时返回 None。
+        二元组 ``(MCP 会话 ID, 协商后的协议版本)``，服务未下发会话 ID 时为 None。
     异常：
-        RuntimeError: initialize 响应缺少 result 字段时抛出。
+        RuntimeError: initialize 响应缺少 result 字段或协议版本不是统一版本时抛出。
     """
     payload = {
         "jsonrpc": "2.0",
@@ -123,25 +133,36 @@ def _initialize(base_url: str, service: str) -> str | None:
         },
     }
     response, session_id = mcp_post(base_url, service, payload, None)
-    if "result" not in response:
+    result = response.get("result")
+    if not isinstance(result, dict):
         raise RuntimeError(f"{service}: initialize failed: {response}")
-    # 发送 initialized 通知完成 MCP 握手
+    negotiated = result.get("protocolVersion")
+    if negotiated != MCP_PROTOCOL_VERSION:
+        raise RuntimeError(
+            f"{service}: unexpected protocolVersion {negotiated!r},"
+            f" expected {MCP_PROTOCOL_VERSION!r}"
+        )
+    # 发送 initialized 通知完成 MCP 握手，并携带协商版本请求头
     mcp_post(
         base_url,
         service,
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         session_id,
+        negotiated,
     )
-    return session_id
+    return session_id, negotiated
 
 
-def _list_tools(base_url: str, service: str, session_id: str | None) -> list[dict[str, Any]]:
+def _list_tools(
+    base_url: str, service: str, session_id: str | None, protocol_version: str
+) -> list[dict[str, Any]]:
     """获取指定服务暴露的工具列表。
 
     参数：
         base_url: 网关基础地址。
         service: 目标 MCP 服务标识。
         session_id: 已建立的 MCP 会话 ID。
+        protocol_version: 已协商的 MCP 协议版本。
     返回：
         ``tools/list`` 返回的工具定义列表。
     异常：
@@ -152,6 +173,7 @@ def _list_tools(base_url: str, service: str, session_id: str | None) -> list[dic
         service,
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
         session_id,
+        protocol_version,
     )
     result = response.get("result")
     if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
@@ -163,6 +185,7 @@ def _call_tool(
     base_url: str,
     service: str,
     session_id: str | None,
+    protocol_version: str,
     name: str,
     arguments: dict[str, Any],
 ) -> dict[str, Any]:
@@ -172,6 +195,7 @@ def _call_tool(
         base_url: 网关基础地址。
         service: 目标 MCP 服务标识。
         session_id: 已建立的 MCP 会话 ID。
+        protocol_version: 已协商的 MCP 协议版本。
         name: 工具名。
         arguments: 工具入参字典。
     返回：
@@ -189,6 +213,7 @@ def _call_tool(
             "params": {"name": name, "arguments": arguments},
         },
         session_id,
+        protocol_version,
     )
     result = response.get("result")
     if not isinstance(result, dict):
@@ -222,22 +247,24 @@ def run(gateway_url: str, platform_url: str, web_url: str) -> list[str]:
     failures: list[str] = []
     # 各 MCP 服务应暴露的工具数量基线
     expected_counts = {"mcp-code": 6, "mcp-intel": 3, "mcp-sandbox": 2}
-    sessions: dict[str, str | None] = {}
+    sessions: dict[str, tuple[str | None, str]] = {}
     for service, expected in expected_counts.items():
         try:
-            session_id = _initialize(gateway_url, service)
-            sessions[service] = session_id
-            tools = _list_tools(gateway_url, service, session_id)
+            session_id, negotiated = _initialize(gateway_url, service)
+            sessions[service] = (session_id, negotiated)
+            tools = _list_tools(gateway_url, service, session_id, negotiated)
             if len(tools) != expected:
                 failures.append(f"{service}: expected {expected} tools, got {len(tools)}")
         except Exception as error:  # noqa: BLE001
             # 冒烟阶段需要收集所有失败项，不能因单个服务异常中断
             failures.append(f"{service}: {error}")
     try:
+        code_session = sessions.get("mcp-code")
         result = _call_tool(
             gateway_url,
             "mcp-code",
-            sessions.get("mcp-code"),
+            code_session[0] if code_session is not None else None,
+            code_session[1] if code_session is not None else MCP_PROTOCOL_VERSION,
             "read_file",
             {"project_id": "p1", "path": "a.go"},
         )

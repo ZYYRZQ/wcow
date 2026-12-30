@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use axum::{Json, Router, routing::get};
@@ -5,8 +6,8 @@ use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-        JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
-        Tool,
+        JsonObject, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
+        ServerConfig, Tool,
     },
     service::RequestContext,
     transport::streamable_http_server::{
@@ -58,9 +59,17 @@ fn build_tool(spec: &ToolSpec) -> Tool {
 impl ServerHandler for SandboxServer {
     /// 返回服务端基本信息与能力声明，当前仅启用 tools 能力。
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(
-            Implementation::new("wcow-mcp-sandbox", env!("CARGO_PKG_VERSION")),
-        )
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                "wcow-mcp-sandbox",
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .with_protocol_version(ProtocolVersion::V_2025_11_25)
+    }
+
+    /// 返回服务端支持的全部 MCP 协议版本，仅保留统一版本 2025-11-25。
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Cow::Owned(vec![ProtocolVersion::V_2025_11_25])
     }
 
     /// 处理 tools/list 请求，忽略分页参数，返回全部契约工具。
@@ -134,5 +143,19 @@ mod tests {
         assert_eq!(body["message"], "run_test is not implemented");
         assert_eq!(body["retryable"], false);
         assert!(!body["traceId"].as_str().unwrap_or("").is_empty());
+    }
+
+    /// 校验服务端声明的协议版本与支持列表仅包含统一版本 2025-11-25。
+    #[test]
+    fn rs_05_supported_protocol_versions_only_unified() {
+        let server = SandboxServer::new();
+        assert_eq!(
+            server.get_info().protocol_version,
+            ProtocolVersion::V_2025_11_25
+        );
+        assert_eq!(
+            server.supported_protocol_versions().as_ref(),
+            [ProtocolVersion::V_2025_11_25]
+        );
     }
 }

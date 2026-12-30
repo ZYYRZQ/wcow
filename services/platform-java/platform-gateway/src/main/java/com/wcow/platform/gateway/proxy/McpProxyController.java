@@ -5,6 +5,7 @@ import com.wcow.platform.common.error.ErrorDto;
 import com.wcow.platform.common.error.PlatformException;
 import com.wcow.platform.gateway.config.UpstreamProperties;
 import com.wcow.platform.gateway.error.McpErrorNormalizer;
+import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -63,6 +64,7 @@ public class McpProxyController {
    * @param body 原始请求体，可为空
    * @param sessionId 请求头 Mcp-Session-Id，可为空
    * @param accept 请求头 Accept，缺失时默认为 application/json 与 text/event-stream
+   * @param protocolVersion 请求头 MCP-Protocol-Version，可为空
    * @return 代理响应实体；服务未配置或转发失败时返回统一错误结构
    */
   @PostMapping("/mcp/{service}")
@@ -74,14 +76,17 @@ public class McpProxyController {
               value = "Accept",
               required = false,
               defaultValue = "application/json, text/event-stream")
-          String accept) {
+          String accept,
+      @RequestHeader(value = McpProtocolConstant.HEADER, required = false) String protocolVersion) {
     // 仅允许转发配置中存在的服务，避免任意 URL 访问
     if (!properties.upstreams().containsKey(service)) {
       return Mono.error(new PlatformException(ErrorCode.NOT_FOUND, "未知 MCP 服务: " + service));
     }
     String payload = body == null ? "" : body;
+    // 校验请求使用的 MCP 协议版本，不匹配时直接拒绝且不调用上游
+    validateProtocolVersion(payload, protocolVersion);
     return client
-        .forward(service, payload, sessionId, accept)
+        .forward(service, payload, sessionId, accept, protocolVersion)
         .map(result -> toResponse(service, result))
         // 转发过程中的异常统一转换为错误响应
         .onErrorResume(
@@ -92,6 +97,58 @@ public class McpProxyController {
                       .contentType(MediaType.APPLICATION_JSON)
                       .body(writeJson(dto)));
             });
+  }
+
+  /**
+   * 校验请求携带的 MCP 协议版本是否与网关统一版本一致。
+   *
+   * <p>initialize 请求校验请求体 params.protocolVersion；其余请求校验 MCP-Protocol-Version 请求头。 不匹配时抛出
+   * INVALID_ARGUMENT 平台异常。
+   *
+   * @param body 原始请求体
+   * @param protocolVersion 请求头 MCP-Protocol-Version
+   */
+  private void validateProtocolVersion(String body, String protocolVersion) {
+    Map<String, Object> request = parseObject(body);
+    if (request != null && "initialize".equals(request.get("method"))) {
+      Map<String, Object> params = asMap(request.get("params"));
+      Object version = params == null ? null : params.get("protocolVersion");
+      if (!McpProtocolConstant.VERSION.equals(version)) {
+        throw new PlatformException(ErrorCode.INVALID_ARGUMENT, "不支持的 MCP 协议版本");
+      }
+      return;
+    }
+    if (!McpProtocolConstant.VERSION.equals(protocolVersion)) {
+      throw new PlatformException(ErrorCode.INVALID_ARGUMENT, "不支持的 MCP 协议版本");
+    }
+  }
+
+  /**
+   * 将请求体解析为 JSON 对象。
+   *
+   * @param body 原始请求体
+   * @return 解析得到的 Map；非对象或解析失败时返回 null
+   */
+  private Map<String, Object> parseObject(String body) {
+    if (body == null || !body.strip().startsWith("{")) {
+      return null;
+    }
+    try {
+      return asMap(objectMapper.readValue(body, Object.class));
+    } catch (Exception exception) {
+      return null;
+    }
+  }
+
+  /**
+   * 将任意对象安全转换为字符串键映射。
+   *
+   * @param value 待转换对象
+   * @return 转换后的 Map；不是 Map 时返回 null
+   */
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> asMap(Object value) {
+    return value instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
   }
 
   /**

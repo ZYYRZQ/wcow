@@ -61,3 +61,10 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 
 - 所有服务日志输出 stdout，由容器运行时收集。
 - Java 使用 Spring Boot 默认日志；Go 使用 `log/slog`；Python 使用 uvicorn 与 FastMCP 默认输出；Rust 使用 `tracing` 或 `println!` 输出到 stdout。
+
+## 7. CI 监测与本地密钥
+
+- `wcow-tools ci-watch --sha <sha>` 通过 GitHub App 认证跟踪提交对应的 Actions 运行，配置项 `WCOW_GH_*` 放在 `infra/compose/.env-dev`，进程环境变量优先。
+- 密钥统一放 `infra/secrets/`，目录入库（`.gitkeep`），目录内密钥文件不入库且加入 `.dockerignore`；读取时校验路径必须位于 `infra/secrets/`。
+- 监测输出只写入 `temp/ci/<run_id>/`（`summary.json`、`summary.md`、失败 job 日志），程序只写不读；`temp/` 仅存放一次性内容。
+- 推送触发由 `.githooks/pre-push` 后台启动 watcher，启用方式：`git config core.hooksPath .githooks`。

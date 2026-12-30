@@ -11,10 +11,16 @@ import (
 	"wcow/mcp-code-go/internal/tools"
 )
 
+// protocolVersion 为 mcp-code 服务端唯一支持的 MCP 协议版本。
+const protocolVersion = "2025-11-25"
+
 // New 创建并初始化 mcp-code 的 MCP 服务端实例。
-// 服务端标识为 mcp-code/0.1.0，并注册契约清单中的全部工具。
+// 服务端标识为 mcp-code/0.1.0，仅支持统一协议版本，并注册契约清单中的全部工具。
 func New() *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "mcp-code", Version: "0.1.0"}, nil)
+	server := mcp.NewServer(
+		&mcp.Implementation{Name: "mcp-code", Version: "0.1.0"},
+		&mcp.ServerOptions{SupportedProtocolVersions: []string{protocolVersion}},
+	)
 	tools.Register(server, contract.Tools)
 	return server
 }

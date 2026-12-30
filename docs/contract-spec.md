@@ -81,3 +81,13 @@
 - `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、OpenAPI（含 RESTful 规则）、AsyncAPI。
 - 各服务契约测试读取 `WCOW_CONTRACTS_DIR`（缺省相对路径 `../../../contracts` 或 `../../contracts`），与生成清单做深度比较。
 - 服务 stub 必须返回统一 `ErrorDto` 文本，`code=NOT_IMPLEMENTED`。
+
+## 8. MCP 协议版本
+
+- 统一版本：`2025-11-25`，覆盖网关 `/mcp/{service}`、`/mcp/llm`、`mcp-code`、`mcp-sandbox` 与 `smoke` 冒烟客户端。
+- 入口规则：`initialize` 的 `params.protocolVersion` 必须等于 `2025-11-25`；其余请求头 `MCP-Protocol-Version` 必须等于 `2025-11-25`。
+- 网关：校验入站版本，透传 `MCP-Protocol-Version`，版本不匹配返回 400 `INVALID_ARGUMENT`；`/mcp/llm` 的 `initialize` 返回 `2025-11-25`。
+- Go 服务端：`mcp-code` 通过 `mcp.ServerOptions.SupportedProtocolVersions` 仅保留 `2025-11-25`。
+- Rust 服务端：`mcp-sandbox` 的 `get_info()` 与 `supported_protocol_versions()` 仅保留 `2025-11-25`。
+- Python 服务端：`mcp-intel` 由网关入口统一拦截，不修改服务端代码。
+- 不采用版本：`2026-07-28` 移除 `initialize` 握手且当前 Python SDK 不支持；`2025-06-18` 及更早版本不再作为目标版本。

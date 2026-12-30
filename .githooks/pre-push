@@ -1,0 +1,15 @@
+#!/bin/sh
+# pre-push 钩子：推送后后台启动 CI 监测，跟踪本次推送提交的 GitHub Actions 结果。
+# 监测由 wcow-tools ci-watch 完成，不阻塞 push 返回。
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # 删除分支时 local_sha 为全 0，跳过
+  if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
+    continue
+  fi
+  root=$(git rev-parse --show-toplevel) || exit 0
+  mkdir -p "$root/temp/ci"
+  cd "$root" || exit 0
+  nohup uv run --package wcow-repo-tools wcow-tools ci-watch --sha "$local_sha" \
+    >> "$root/temp/ci/pre-push.log" 2>&1 &
+done
+exit 0

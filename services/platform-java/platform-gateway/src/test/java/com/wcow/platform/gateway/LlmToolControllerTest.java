@@ -2,6 +2,7 @@ package com.wcow.platform.gateway;
 
 import com.wcow.platform.gateway.contract.ToolCatalogGen;
 import com.wcow.platform.gateway.llm.LlmToolController;
+import com.wcow.platform.gateway.proxy.McpProtocolConstant;
 import com.wcow.platform.gateway.web.GatewayExceptionHandler;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +49,7 @@ class LlmToolControllerTest {
         webTestClient
             .post()
             .uri("/mcp/llm")
+            .header(McpProtocolConstant.HEADER, McpProtocolConstant.VERSION)
             .contentType(MediaType.APPLICATION_JSON)
             .bodyValue("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
             .exchange()
@@ -84,6 +86,7 @@ class LlmToolControllerTest {
         webTestClient
             .post()
             .uri("/mcp/llm")
+            .header(McpProtocolConstant.HEADER, McpProtocolConstant.VERSION)
             .contentType(MediaType.APPLICATION_JSON)
             .bodyValue(request)
             .exchange()
@@ -101,6 +104,99 @@ class LlmToolControllerTest {
         objectMapper.readValue((String) content.get(0).get("text"), Map.class);
     Assertions.assertEquals("NOT_IMPLEMENTED", error.get("code"));
     Assertions.assertEquals(false, error.get("retryable"));
+  }
+
+  /** 验证 initialize 携带统一协议版本时返回 200 且响应协议版本为统一版本。 */
+  @Test
+  void initializeWithUnifiedVersionReturnsUnifiedProtocolVersion() {
+    String request =
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
+            + "\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},"
+            + "\"clientInfo\":{\"name\":\"wcow-test\",\"version\":\"0.1.0\"}}}";
+    webTestClient
+        .post()
+        .uri("/mcp/llm")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.result.protocolVersion")
+        .isEqualTo(McpProtocolConstant.VERSION);
+  }
+
+  /** 验证 initialize 协议版本不匹配时返回 400 INVALID_ARGUMENT。 */
+  @Test
+  void initializeWithUnsupportedVersionReturnsInvalidArgument() {
+    String request =
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
+            + "\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+            + "\"clientInfo\":{\"name\":\"wcow-test\",\"version\":\"0.1.0\"}}}";
+    webTestClient
+        .post()
+        .uri("/mcp/llm")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("INVALID_ARGUMENT");
+  }
+
+  /** 验证 initialize 缺少协议版本时返回 400 INVALID_ARGUMENT。 */
+  @Test
+  void initializeWithoutProtocolVersionReturnsInvalidArgument() {
+    String request =
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
+            + "\"params\":{\"capabilities\":{},"
+            + "\"clientInfo\":{\"name\":\"wcow-test\",\"version\":\"0.1.0\"}}}";
+    webTestClient
+        .post()
+        .uri("/mcp/llm")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(request)
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("INVALID_ARGUMENT");
+  }
+
+  /** 验证非 initialize 请求缺少协议版本头时返回 400 INVALID_ARGUMENT。 */
+  @Test
+  void nonInitializeWithoutProtocolVersionHeaderReturnsInvalidArgument() {
+    webTestClient
+        .post()
+        .uri("/mcp/llm")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("INVALID_ARGUMENT");
+  }
+
+  /** 验证非 initialize 请求携带错误协议版本头时返回 400 INVALID_ARGUMENT。 */
+  @Test
+  void nonInitializeWithUnsupportedProtocolVersionHeaderReturnsInvalidArgument() {
+    webTestClient
+        .post()
+        .uri("/mcp/llm")
+        .header(McpProtocolConstant.HEADER, "2025-06-18")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("INVALID_ARGUMENT");
   }
 
   /** 验证非法 JSON 请求体返回 400 的 INVALID_ARGUMENT 错误响应。 */

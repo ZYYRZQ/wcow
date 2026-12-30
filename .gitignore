@@ -113,3 +113,7 @@ infra/.env
 infra/.env.*
 infra/compose/.env
 infra/compose/.env.*
+
+# 密钥目录：文件夹入库，目录内密钥文件不入库
+infra/secrets/*
+!infra/secrets/.gitkeep

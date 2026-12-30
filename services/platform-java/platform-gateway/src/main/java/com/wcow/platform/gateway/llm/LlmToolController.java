@@ -4,6 +4,7 @@ import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.ErrorDto;
 import com.wcow.platform.common.error.PlatformException;
 import com.wcow.platform.gateway.contract.ToolCatalogGen;
+import com.wcow.platform.gateway.proxy.McpProtocolConstant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.ObjectMapper;
@@ -42,10 +44,13 @@ public class LlmToolController {
    * 处理 /mcp/llm 的 JSON-RPC 请求。
    *
    * @param body 原始 JSON-RPC 请求体，可为空
+   * @param protocolVersion 请求头 MCP-Protocol-Version，可为空
    * @return 响应实体；初始化与工具列表返回 200 JSON，通知返回 202，未知方法返回 JSON-RPC -32601 错误
    */
   @PostMapping("/mcp/llm")
-  public Mono<ResponseEntity<String>> handle(@RequestBody(required = false) String body) {
+  public Mono<ResponseEntity<String>> handle(
+      @RequestBody(required = false) String body,
+      @RequestHeader(value = McpProtocolConstant.HEADER, required = false) String protocolVersion) {
     Map<String, Object> request = parseObject(body);
     // 请求体不是合法 JSON 对象时抛出参数非法异常
     if (request == null) {
@@ -54,6 +59,8 @@ public class LlmToolController {
     Object id = request.get("id");
     Object methodValue = request.get("method");
     String method = methodValue instanceof String text ? text : "";
+    // initialize 校验请求体协议版本，其余请求校验请求头协议版本
+    validateProtocolVersion(request, method, protocolVersion);
     return switch (method) {
       // 初始化握手：返回协议版本、工具能力与网关服务信息
       case "initialize" ->
@@ -61,7 +68,7 @@ public class LlmToolController {
               jsonResponse(
                   id,
                   Map.of(
-                      "protocolVersion", "2025-06-18",
+                      "protocolVersion", McpProtocolConstant.VERSION,
                       "capabilities", Map.of("tools", Map.of()),
                       "serverInfo", Map.of("name", "wcow-gateway", "version", "0.1.0"))));
       // 初始化完成通知：无需响应体，返回 202 Accepted
@@ -75,6 +82,40 @@ public class LlmToolController {
       default ->
           Mono.just(jsonRpcError(id, -32601, "Method not found", ErrorCode.INVALID_ARGUMENT));
     };
+  }
+
+  /**
+   * 校验请求使用的 MCP 协议版本是否与网关统一版本一致。
+   *
+   * @param request 解析后的 JSON-RPC 请求
+   * @param method JSON-RPC 方法名
+   * @param protocolVersion 请求头 MCP-Protocol-Version
+   */
+  private void validateProtocolVersion(
+      Map<String, Object> request, String method, String protocolVersion) {
+    if ("initialize".equals(method)) {
+      Object paramsValue = request.get("params");
+      Map<String, Object> params = paramsValue instanceof Map<?, ?> map ? castMap(map) : null;
+      Object version = params == null ? null : params.get("protocolVersion");
+      if (!McpProtocolConstant.VERSION.equals(version)) {
+        throw new PlatformException(ErrorCode.INVALID_ARGUMENT, "不支持的 MCP 协议版本");
+      }
+      return;
+    }
+    if (!McpProtocolConstant.VERSION.equals(protocolVersion)) {
+      throw new PlatformException(ErrorCode.INVALID_ARGUMENT, "不支持的 MCP 协议版本");
+    }
+  }
+
+  /**
+   * 将通配符映射转换为字符串键映射。
+   *
+   * @param map 原始映射
+   * @return 转换后的映射
+   */
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> castMap(Map<?, ?> map) {
+    return (Map<String, Object>) map;
   }
 
   /**

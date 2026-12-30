@@ -1,7 +1,8 @@
 """wcow-tools 命令行入口模块。
 
-提供四个子命令：``check-contracts`` 契约校验、``generate-stubs`` 生成或检查工具存根、
-``test-hygiene`` 测试卫生扫描、``smoke-compose`` Compose 冒烟检查。
+提供五个子命令：``check-contracts`` 契约校验、``generate-stubs`` 生成或检查工具存根、
+``test-hygiene`` 测试卫生扫描、``smoke-compose`` Compose 冒烟检查、
+``ci-watch`` GitHub Actions 运行结果跟踪。
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from wcow_tools import contracts, hygiene, smoke, stub_gen
+from wcow_tools import ci_watch, contracts, hygiene, smoke, stub_gen
 
 
 def _repo_root() -> Path:
@@ -60,6 +61,11 @@ def main(argv: list[str] | None = None) -> int:
     smoke_parser.add_argument("--gateway-url", default="http://localhost:8081")
     smoke_parser.add_argument("--platform-url", default="http://localhost:8080")
     smoke_parser.add_argument("--web-url", default="http://localhost:3000")
+    watch_parser = subparsers.add_parser("ci-watch")
+    watch_parser.add_argument("--sha", default=None)
+    watch_parser.add_argument("--interval", type=float, default=None)
+    watch_parser.add_argument("--timeout", type=float, default=None)
+    watch_parser.add_argument("--env-file", default=None)
     args = parser.parse_args(argv)
 
     repo_root = _repo_root()
@@ -90,6 +96,12 @@ def main(argv: list[str] | None = None) -> int:
         for failure in failures:
             print(failure, file=sys.stderr)
         return 1 if failures else 0
+    if args.command == "ci-watch":
+        try:
+            return ci_watch.watch(args.sha, args.interval, args.timeout, args.env_file)
+        except ci_watch.CiWatchError as error:
+            print(f"[ci-watch] {error}", file=sys.stderr)
+            return 1
     return 1
 
 

@@ -106,6 +106,15 @@ func TestCallToolReturnsNotImplemented(t *testing.T) {
 	}
 }
 
+// TestInitializeNegotiatesUnifiedProtocolVersion 验证 initialize 协商结果为统一协议版本。
+func TestInitializeNegotiatesUnifiedProtocolVersion(t *testing.T) {
+	testServer := newTestServer(t)
+	session := newSession(t, testServer.URL+"/mcp")
+	if got := session.InitializeResult().ProtocolVersion; got != "2025-11-25" {
+		t.Errorf("expected protocol version 2025-11-25, got %q", got)
+	}
+}
+
 // TestHealthzReturnsOk 验证健康检查端点返回 200 及预期 JSON 内容。
 func TestHealthzReturnsOk(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)

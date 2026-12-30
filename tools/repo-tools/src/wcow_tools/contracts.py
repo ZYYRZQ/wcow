@@ -12,8 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-import yaml
-from jsonschema import Draft202012Validator
+import yaml  # type: ignore[import-untyped]
+from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 
 # 六类标准事件类型，顺序与契约文档保持一致
 EVENT_TYPES = (
@@ -259,13 +259,13 @@ def _check_operation(
         errors.append(f"paths {path} get: requestBody is not allowed")
     if method == "post":
         # POST 创建类操作必须声明 201 或 202，并携带 Location 响应头
-        created = [key for key in ("201", "202") if key in keys]
+        created = [status_code for status_code in ("201", "202") if status_code in keys]
         if not created:
             errors.append(f"paths {path} post: must declare 201 or 202 response")
         else:
             has_location = False
-            for key in created:
-                response = responses.get(key)
+            for status_code in created:
+                response = responses.get(status_code)
                 if isinstance(response, dict) and "$ref" in response:
                     response = _resolve_local_ref(openapi, str(response["$ref"]))
                 if isinstance(response, dict):
@@ -396,11 +396,11 @@ def _check_events(contracts_dir: Path) -> list[str]:
     )
     envelope_validator = Draft202012Validator(envelope_schema)
     payload_validators: dict[str, Draft202012Validator] = {}
-    for event_type, filename in PAYLOAD_SCHEMAS.items():
+    for schema_event_type, filename in PAYLOAD_SCHEMAS.items():
         schema = json.loads(
             (contracts_dir / "events" / "payloads" / filename).read_text(encoding="utf-8")
         )
-        payload_validators[event_type] = Draft202012Validator(schema)
+        payload_validators[schema_event_type] = Draft202012Validator(schema)
     for path in sorted((contracts_dir / "events" / "examples").glob("*.json")):
         rel = path.relative_to(contracts_dir).as_posix()
         try:

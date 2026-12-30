@@ -1768,6 +1768,7 @@ name = "wcow-repo-tools"
 version = "0.1.0"
 source = { editable = "tools/repo-tools" }
 dependencies = [
+    { name = "cryptography" },
     { name = "jsonschema" },
     { name = "pytest" },
     { name = "pyyaml" },
@@ -1776,6 +1777,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=43.0" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pyyaml", specifier = ">=6.0" },
