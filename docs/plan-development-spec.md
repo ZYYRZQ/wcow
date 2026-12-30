@@ -106,6 +106,6 @@
 | 冲突核对 | 已按第 8 节比对全部规范文档，冲突清单为空或已按用户结论修改方案 |
 | 结构约束 | 包结构与依赖方向符合 [project-structure-spec.md](project-structure-spec.md) |
 | 接口约束 | 接口写法、错误结构、状态码符合 [api-development-spec.md](api-development-spec.md) |
-| 编码约束 | 命名、判空、日志、异常类型符合 `AGENTS.md` 第 5 节 |
+| 编码约束 | 命名、判空、日志、异常类型符合 [project-structure-spec.md](project-structure-spec.md)「编码约束」章节 |
 | 改动边界 | 改动分级与需求映射符合 [change-scope-spec.md](change-scope-spec.md) |
 | 测试约束 | 测试设计符合 [test-maintenance-spec.md](test-maintenance-spec.md) |

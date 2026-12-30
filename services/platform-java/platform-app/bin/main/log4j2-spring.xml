@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- platform-app 日志配置：全部日志经自定义 JSON 布局输出到 stdout -->
 <Configuration status="WARN" packages="com.wcow.platform.app.logging">
+  <!-- 日志级别由环境变量 WCOW_LOG_LEVEL 控制，启动入口已规范化并写入系统属性 wcow.log.level，缺失时默认 INFO -->
+  <Properties>
+    <Property name="LOG_LEVEL">${sys:wcow.log.level:-INFO}</Property>
+  </Properties>
   <Appenders>
     <Console name="Console" target="SYSTEM_OUT">
       <JsonLogLayout service="platform-app"/>
     </Console>
   </Appenders>
   <Loggers>
-    <Root level="INFO">
+    <Root level="${LOG_LEVEL}">
       <AppenderRef ref="Console"/>
     </Root>
   </Loggers>

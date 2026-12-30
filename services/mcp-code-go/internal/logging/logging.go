@@ -13,10 +13,37 @@ import (
 // 东八区固定时区，日志时间统一按 +08:00 输出。
 var cstZone = time.FixedZone("CST", 8*3600)
 
+// LevelEnvKey 为控制日志级别阈值的环境变量名。
+const LevelEnvKey = "WCOW_LOG_LEVEL"
+
+// ResolveLevel 解析日志级别名称，大小写不敏感，仅允许 DEBUG/INFO/WARN/ERROR。
+// 未设置或空白时默认 INFO；非法值回退 INFO 并通过第三个返回值标记为 true。
+func ResolveLevel(raw string) (slog.Level, string, bool) {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "":
+		return slog.LevelInfo, "INFO", false
+	case "DEBUG":
+		return slog.LevelDebug, "DEBUG", false
+	case "INFO":
+		return slog.LevelInfo, "INFO", false
+	case "WARN":
+		return slog.LevelWarn, "WARN", false
+	case "ERROR":
+		return slog.LevelError, "ERROR", false
+	default:
+		return slog.LevelInfo, "INFO", true
+	}
+}
+
 // New 创建输出到标准输出的统一 JSON 日志器。
 // 日志字段固定包含 timestamp、level、service、message，并在 context 带追踪上下文时追加 traceId 与 step。
+// 级别阈值由环境变量 WCOW_LOG_LEVEL 控制，默认 INFO，非法值回退 INFO。
 func New(service string) *slog.Logger {
+	levelVar := new(slog.LevelVar)
+	level, _, _ := ResolveLevel(os.Getenv(LevelEnvKey))
+	levelVar.Set(level)
 	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level:       levelVar,
 		ReplaceAttr: replaceAttr,
 	})
 	return slog.New(&traceHandler{

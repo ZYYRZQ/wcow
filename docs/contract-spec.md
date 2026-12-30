@@ -11,6 +11,7 @@
 
 ## 2. schemaVersion 与同步流程
 
+- 四组契约目录（`contracts/common`、`contracts/mcp`、`contracts/events`、`contracts/http`）均带 `schemaVersion` 或版本声明（schema 使用 `$id`/版本字段，OpenAPI 使用 `openapi` 版本，AsyncAPI 使用 `asyncapi` 版本）。
 - 工具描述符、事件信封均含 `schemaVersion`，当前基线 `1.0.0`。
 - 冻结后任何字段变更必须递增 `schemaVersion`：兼容新增升次版本，破坏性变更升主版本。
 - 变更顺序：改 `contracts/` → 执行 `wcow-tools generate-stubs` → 提交生成文件 → 各服务契约测试同步 → `generate-stubs --check` 与 `check-contracts` 通过。
@@ -38,7 +39,7 @@
 | `SANDBOX_NETWORK_DENIED` | 400 | false |
 | `SANDBOX_ISOLATION_VIOLATION` | 400 | false |
 
-错误结构字段：`code`、`message`、`traceId`、`retryable`、`details`。
+错误结构字段：`code`、`message`、`traceId`、`retryable`、`details`；错误码枚举与 `ErrorCode.java` 及 `contracts.py` 中的 `ERROR_CODES` 保持一致，由 `ErrorCodeContractTest` 与 `wcow-tools check-contracts` 校验。
 
 ## 4. 事件六类
 

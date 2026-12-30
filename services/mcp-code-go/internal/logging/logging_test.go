@@ -244,3 +244,70 @@ func TestStdLogWriterSkipsBlankInput(t *testing.T) {
 		t.Errorf("expected empty output, got %q", output)
 	}
 }
+
+// TestResolveLevelRules 验证级别解析的大小写不敏感、默认值与非法回退规则。
+func TestResolveLevelRules(t *testing.T) {
+	cases := []struct {
+		raw     string
+		level   slog.Level
+		name    string
+		invalid bool
+	}{
+		{"", slog.LevelInfo, "INFO", false},
+		{"  ", slog.LevelInfo, "INFO", false},
+		{"debug", slog.LevelDebug, "DEBUG", false},
+		{"Warn", slog.LevelWarn, "WARN", false},
+		{"ERROR", slog.LevelError, "ERROR", false},
+		{"verbose", slog.LevelInfo, "INFO", true},
+	}
+	for _, tc := range cases {
+		level, name, invalid := ResolveLevel(tc.raw)
+		if level != tc.level || name != tc.name || invalid != tc.invalid {
+			t.Errorf(
+				"ResolveLevel(%q) = (%v, %q, %v), want (%v, %q, %v)",
+				tc.raw,
+				level,
+				name,
+				invalid,
+				tc.level,
+				tc.name,
+				tc.invalid,
+			)
+		}
+	}
+}
+
+// TestLogLevelThresholdFiltersByEnv 验证 WCOW_LOG_LEVEL 阈值过滤与非法值回退 INFO。
+func TestLogLevelThresholdFiltersByEnv(t *testing.T) {
+	t.Setenv(LevelEnvKey, "")
+	output := captureStdout(t, func() {
+		logger := New("mcp-code")
+		logger.Debug("debug-hidden")
+		logger.Info("info-visible")
+	})
+	logs := parseLines(t, output)
+	if len(logs) != 1 || logs[0]["message"] != "info-visible" {
+		t.Errorf("default INFO should filter debug, got %v", logs)
+	}
+
+	t.Setenv(LevelEnvKey, "debug")
+	output = captureStdout(t, func() {
+		logger := New("mcp-code")
+		logger.Debug("debug-visible")
+	})
+	logs = parseLines(t, output)
+	if len(logs) != 1 || logs[0]["level"] != "DEBUG" {
+		t.Errorf("DEBUG env should emit debug log, got %v", logs)
+	}
+
+	t.Setenv(LevelEnvKey, "verbose")
+	output = captureStdout(t, func() {
+		logger := New("mcp-code")
+		logger.Debug("debug-hidden")
+		logger.Warn("warn-visible")
+	})
+	logs = parseLines(t, output)
+	if len(logs) != 1 || logs[0]["level"] != "WARN" {
+		t.Errorf("invalid env should fall back to INFO, got %v", logs)
+	}
+}

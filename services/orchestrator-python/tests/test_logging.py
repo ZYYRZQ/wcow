@@ -20,6 +20,7 @@ from wcow_orchestrator.logging_setup import (
     bind_trace,
     configure_logging,
     reset_trace,
+    resolve_log_level,
 )
 
 TIMESTAMP_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+08:00$")
@@ -138,3 +139,54 @@ def test_p04_invalid_step_falls_back_to_one(capsys: pytest.CaptureFixture[str]) 
         ]
         assert logs[-1]["step"] == 1
         assert logs[-1]["traceId"] == "t-py-4"
+
+
+def test_p07_log_level_debug_emits_debug_and_reports_effective(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """验证 WCOW_LOG_LEVEL=DEBUG 时输出 DEBUG 日志并在启动日志报告生效级别。"""
+    monkeypatch.setenv("WCOW_LOG_LEVEL", "debug")
+    configure_logging("orchestrator")
+    logging.getLogger("wcow_orchestrator.test").debug("debug-visible")
+    messages = [entry["message"] for entry in _parse_logs(capsys.readouterr().out)]
+    assert any("日志级别已生效" in str(message) and "DEBUG" in str(message) for message in messages)
+    assert "debug-visible" in messages
+
+
+def test_p08_invalid_log_level_falls_back_to_info(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """验证非法 WCOW_LOG_LEVEL 回退 INFO、过滤 DEBUG 并输出 WARN 提示。"""
+    monkeypatch.setenv("WCOW_LOG_LEVEL", "verbose")
+    configure_logging("orchestrator")
+    logging.getLogger("wcow_orchestrator.test").debug("debug-hidden")
+    logging.getLogger("wcow_orchestrator.test").info("info-visible")
+    logs = _parse_logs(capsys.readouterr().out)
+    messages = [entry["message"] for entry in logs]
+    assert "debug-hidden" not in messages
+    assert "info-visible" in messages
+    assert any(entry["level"] == "WARN" and "回退" in str(entry["message"]) for entry in logs)
+
+
+def test_p09_default_log_level_is_info(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """验证未设置 WCOW_LOG_LEVEL 时默认 INFO，过滤 DEBUG 并报告 INFO。"""
+    monkeypatch.delenv("WCOW_LOG_LEVEL", raising=False)
+    configure_logging("orchestrator")
+    logging.getLogger("wcow_orchestrator.test").debug("debug-hidden")
+    logging.getLogger("wcow_orchestrator.test").info("info-visible")
+    messages = [entry["message"] for entry in _parse_logs(capsys.readouterr().out)]
+    assert "debug-hidden" not in messages
+    assert "info-visible" in messages
+    assert any("日志级别已生效" in str(message) and "INFO" in str(message) for message in messages)
+
+
+def test_p10_resolve_log_level_rules() -> None:
+    """验证级别解析的大小写不敏感、默认值与非法回退规则。"""
+    assert resolve_log_level(None) == (logging.INFO, "INFO", False)
+    assert resolve_log_level("  ") == (logging.INFO, "INFO", False)
+    assert resolve_log_level("warn") == (logging.WARNING, "WARN", False)
+    assert resolve_log_level("ERROR") == (logging.ERROR, "ERROR", False)
+    assert resolve_log_level("debug") == (logging.DEBUG, "DEBUG", False)
+    assert resolve_log_level("verbose") == (logging.INFO, "INFO", True)

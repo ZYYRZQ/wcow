@@ -1,33 +1,42 @@
+# wcow 智能检索 MCP 服务包（FastAPI + FastMCP 装配）
 [project]
 name = "wcow-mcp-intel"
 version = "0.1.0"
 requires-python = ">=3.13"
+# 运行时依赖：FastMCP 提供 MCP 协议服务，uvicorn 提供 ASGI 服务
 dependencies = ["fastmcp>=2,<3", "uvicorn>=0.30"]
 
+# 仅开发/测试期使用的依赖组：pytest 与异步插件、ruff 检查、mypy 类型检查
 [dependency-groups]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11"]
 
+# 构建后端使用 hatchling
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# 仅打包 src/wcow_mcp_intel 目录
 [tool.hatch.build.targets.wheel]
 packages = ["src/wcow_mcp_intel"]
 
+# ruff 静态检查配置
 [tool.ruff]
 line-length = 100
 target-version = "py313"
 src = ["src", "tests"]
 
+# 启用 E/F/I/UP 规则集，行宽限制交由格式化处理
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
 ignore = ["E501"]
 
+# mypy 严格模式，只检查 src 目录
 [tool.mypy]
 strict = true
 python_version = "3.13"
 mypy_path = "src"
 files = ["src"]
 
+# pytest 配置：异步用例自动使用 asyncio 模式，无需显式标记
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

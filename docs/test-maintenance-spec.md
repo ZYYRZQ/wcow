@@ -16,6 +16,7 @@
 | `HY1 DISABLED_WITHOUT_DATE` | `@Disabled`、`t.Skip`、`#[ignore]` 缺少 `yyyy-MM-dd` 前缀 |
 
 - 断言识别词：`assert`、`verify`、`andExpect`、`expect`、`expectThrows`、`fail(`、`t.Fatal`、`t.Error`、`t.Fail`、`assert_eq!`、`panic!`。
+- 设计约束：禁止 mock 抛异常固化不可达兜底分支；测试必须断言可观测结果。
 - 豁免：Java `@Tag("manual")`、Python `@pytest.mark.manual` 标注的类或方法跳过全部规则。
 - 同一测试方法可同时命中 A2 与 A3。
 - 输出 `Violation(rule, file, symbol)`，按文件路径与符号排序。

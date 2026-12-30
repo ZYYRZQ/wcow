@@ -50,16 +50,102 @@ pub fn resolve_trace(trace_id: Option<&str>, step_header: Option<&str>) -> Trace
     TraceContext { trace_id, step }
 }
 
+/// 解析后的日志级别过滤配置。
+pub struct ResolvedLogFilter {
+    /// 传给 EnvFilter 的过滤指令。
+    pub directive: String,
+    /// 规范化后的生效级别名，用于启动日志输出。
+    pub level_name: &'static str,
+    /// WCOW_LOG_LEVEL 是否为非法值并已回退 INFO。
+    pub invalid: bool,
+}
+
+/// 解析日志级别过滤配置。
+///
+/// 优先级：`WCOW_LOG_LEVEL` > `RUST_LOG` > `info`。`WCOW_LOG_LEVEL` 大小写不敏感，
+/// 仅允许 DEBUG/INFO/WARN/ERROR，非法值回退 INFO 并标记 `invalid`；空白视为未设置。
+pub fn resolve_log_filter_from(
+    wcow_log_level: Option<&str>,
+    rust_log: Option<&str>,
+) -> ResolvedLogFilter {
+    if let Some(raw) = wcow_log_level
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return match raw.to_ascii_uppercase().as_str() {
+            "DEBUG" => ResolvedLogFilter {
+                directive: "debug".to_string(),
+                level_name: "DEBUG",
+                invalid: false,
+            },
+            "INFO" => ResolvedLogFilter {
+                directive: "info".to_string(),
+                level_name: "INFO",
+                invalid: false,
+            },
+            "WARN" => ResolvedLogFilter {
+                directive: "warn".to_string(),
+                level_name: "WARN",
+                invalid: false,
+            },
+            "ERROR" => ResolvedLogFilter {
+                directive: "error".to_string(),
+                level_name: "ERROR",
+                invalid: false,
+            },
+            _ => ResolvedLogFilter {
+                directive: "info".to_string(),
+                level_name: "INFO",
+                invalid: true,
+            },
+        };
+    }
+    if let Some(raw) = rust_log.map(str::trim).filter(|value| !value.is_empty()) {
+        let level_name = match raw.to_ascii_lowercase().as_str() {
+            "debug" => "DEBUG",
+            "info" => "INFO",
+            "warn" => "WARN",
+            "error" => "ERROR",
+            _ => "INFO",
+        };
+        return ResolvedLogFilter {
+            directive: raw.to_string(),
+            level_name,
+            invalid: false,
+        };
+    }
+    ResolvedLogFilter {
+        directive: "info".to_string(),
+        level_name: "INFO",
+        invalid: false,
+    }
+}
+
+/// 读取环境变量解析日志级别过滤配置。
+pub fn resolve_log_filter() -> ResolvedLogFilter {
+    let wcow_log_level = std::env::var("WCOW_LOG_LEVEL").ok();
+    let rust_log = std::env::var("RUST_LOG").ok();
+    resolve_log_filter_from(wcow_log_level.as_deref(), rust_log.as_deref())
+}
+
 /// 初始化输出到标准输出的统一 JSON 日志订阅器，并替换默认 panic 输出为 JSON 日志。
+/// 级别过滤优先读 WCOW_LOG_LEVEL，未设置回退 RUST_LOG，再回退 info；启动时输出生效级别。
 pub fn init_logging(service: &'static str) {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let resolved = resolve_log_filter();
+    let filter = tracing_subscriber::EnvFilter::new(resolved.directive);
     tracing_subscriber::fmt()
         .with_writer(std::io::stdout)
         .with_env_filter(filter)
         .event_format(JsonLogFormatter::new(service))
         .init();
     install_panic_hook();
+    if resolved.invalid {
+        tracing::warn!(
+            raw = %std::env::var("WCOW_LOG_LEVEL").unwrap_or_default(),
+            "WCOW_LOG_LEVEL 非法，回退 INFO"
+        );
+    }
+    tracing::info!(effectiveLevel = resolved.level_name, "日志级别已生效");
 }
 
 /// 记录带 error 对象的 ERROR 日志，供服务入口与请求处理统一调用。
@@ -495,5 +581,55 @@ mod tests {
         let valid = resolve_trace(Some("t-rs-3"), Some("9"));
         assert_eq!(valid.trace_id, "t-rs-3");
         assert_eq!(valid.step, 9);
+    }
+
+    /// R-08：日志级别解析优先级 WCOW_LOG_LEVEL > RUST_LOG > info 与非法值回退。
+    #[test]
+    fn r_08_resolve_log_filter_priority_and_fallback() {
+        let from_wcow = resolve_log_filter_from(Some("debug"), Some("warn"));
+        assert_eq!(from_wcow.directive, "debug");
+        assert_eq!(from_wcow.level_name, "DEBUG");
+        assert!(!from_wcow.invalid);
+
+        let from_rust = resolve_log_filter_from(None, Some("warn"));
+        assert_eq!(from_rust.directive, "warn");
+        assert_eq!(from_rust.level_name, "WARN");
+        assert!(!from_rust.invalid);
+
+        let blank_wcow = resolve_log_filter_from(Some("  "), Some("error"));
+        assert_eq!(blank_wcow.directive, "error");
+        assert_eq!(blank_wcow.level_name, "ERROR");
+
+        let default_filter = resolve_log_filter_from(None, None);
+        assert_eq!(default_filter.directive, "info");
+        assert_eq!(default_filter.level_name, "INFO");
+        assert!(!default_filter.invalid);
+
+        let invalid = resolve_log_filter_from(Some("verbose"), None);
+        assert_eq!(invalid.directive, "info");
+        assert_eq!(invalid.level_name, "INFO");
+        assert!(invalid.invalid);
+    }
+
+    /// R-09：EnvFilter 按解析出的级别阈值过滤低级别日志。
+    #[test]
+    fn r_09_log_level_threshold_filters_info() {
+        let resolved = resolve_log_filter_from(Some("WARN"), None);
+        let buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(BufferWriter(buffer.clone()))
+            .with_env_filter(tracing_subscriber::EnvFilter::new(resolved.directive))
+            .event_format(JsonLogFormatter::new("mcp-sandbox"))
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!("info-hidden");
+            tracing::warn!("warn-visible");
+        });
+        let bytes = buffer.lock().expect("lock buffer").clone();
+        let text = String::from_utf8(bytes).expect("utf8 logs");
+        let logs = parse_logs(&text);
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0]["level"], "WARN");
+        assert_eq!(logs[0]["message"], "warn-visible");
     }
 }

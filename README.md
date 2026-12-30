@@ -5,9 +5,10 @@
 `wcow` 是面向 AI 辅助研发的多语言 Monorepo，S1 阶段完成契约冻结与工程基建，包含：
 
 - 四组冻结契约：统一错误、MCP 工具、事件流、HTTP OpenAPI。
-- 六个可启动服务骨架：`platform-app`、`platform-gateway`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`。
+- 7 个业务服务：`platform-app`、`platform-gateway`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`。
+- 日志链路：7 个业务服务输出统一 JSON 日志，经 Vector 采集到 OpenObserve 存储与查询，与中间件、日志服务合计 12 个容器。
 - Next.js 前端：用模拟事件渲染六类事件。
-- 工具链 `wcow-tools`：契约校验、四语言 stub 生成、测试卫生扫描、Compose 冒烟。
+- 工具链 `wcow-tools`：契约校验、四语言 stub 生成、测试卫生扫描、Compose 冒烟、CI 监测、Apifox 同步。
 - Docker Compose 四套环境覆盖文件与 GitHub Actions CI/CD。
 
 > 当前为骨架阶段：业务 REST 接口只在 OpenAPI 中声明；MCP 工具统一返回 `NOT_IMPLEMENTED` 错误；前端使用模拟事件。
@@ -22,6 +23,7 @@
 | 沙箱 MCP        | Rust 2024 edition + rmcp 3.17 + tokio + axum                                    |
 | Web             | Next.js 16 + React 19 + TypeScript + pnpm 10 + Node 24                          |
 | 中间件          | pgvector/pgvector:pg18、redis:8-alpine、rabbitmq:4-management                   |
+| 日志            | 统一 JSON 日志契约、Java Log4j2、Vector 0.64.0、OpenObserve v1.3.0、Web node 包装 console |
 | 测试            | JUnit 5 + ArchUnit、pytest、go test、cargo test、Vitest + Testing Library + ajv |
 
 ## 3. 目录结构
@@ -31,8 +33,10 @@ wcow/
 ├── AGENTS.md                    # 开发规范总入口
 ├── README.md                    # 项目介绍与启动/CI 脚本
 ├── docs/                        # SDD 规范文档
+│   ├── logging-spec.md          # 日志框架设计与查询说明
+│   └── modules/                 # 12 个模块详细文档
 ├── contracts/                   # 四组冻结契约
-│   ├── common/                  # 统一错误 schema 与样例
+│   ├── common/                  # 统一错误、日志 schema 与样例
 │   ├── mcp/                     # 工具元 schema 与 12 个工具描述符
 │   ├── events/                  # 事件信封、六类载荷、AsyncAPI
 │   └── http/                    # OpenAPI 3.1
@@ -44,8 +48,12 @@ wcow/
 │   ├── mcp-sandbox-rust/        # :9103
 │   ├── orchestrator-python/     # :8000
 │   └── web/                     # :3000
-├── infra/compose/               # base / dev / test / prod 编排与 .env-dev / .env-test / .env-prod
-├── scripts/                     # 本地 CI 脚本
+├── infra/
+│   ├── compose/                 # base / dev / test / prod 编排与 .env-dev / .env-test / .env-prod
+│   ├── vector/vector.yaml       # Vector 采集与转发配置
+│   └── secrets/                 # 本地密钥目录（仅 .gitkeep 入库）
+├── scripts/                     # 本地 CI 脚本 ci-local.sh / ci-local.ps1
+├── .githooks/pre-push           # 推送触发 CI 监测
 └── .github/workflows/ci.yml     # GitHub Actions CI/CD
 ```
 
@@ -53,24 +61,25 @@ wcow/
 
 ### 4.1 依赖关系
 
-启动顺序由健康检查依赖决定：
+`depends_on` 分两类：中间件与上游就绪使用 `service_healthy`，日志采集链路使用 `service_started`（不阻塞业务启动，Vector 自带重连）：
 
 ```text
-postgres / redis / rabbitmq
-        ↓
+postgres / redis / rabbitmq ─→ platform-app :8080 ─→ web :3000
+
 mcp-code :9101  ─┐
 mcp-intel :9102 ─┼─→ platform-gateway :8081 ─→ orchestrator :8000
 mcp-sandbox :9103┘
-platform-app :8080 ─→ web :3000
+
+openobserve :5080 ─→ vector ─(service_started)→ 7 个业务服务
 ```
 
-1. 中间件：`postgres`、`redis`、`rabbitmq`
-2. MCP 三服务：`mcp-code`、`mcp-intel`、`mcp-sandbox`
-3. 网关：`platform-gateway`
-4. 平台主服务：`platform-app`
-5. 编排服务：`orchestrator`
-6. 前端：`web`
-7. 冒烟验证：`wcow-tools smoke-compose`
+1. 中间件与日志存储：`postgres`、`redis`、`rabbitmq`、`openobserve`
+2. MCP 三服务与采集器：`mcp-code`、`mcp-intel`、`mcp-sandbox`、`vector`
+3. 网关：`platform-gateway`（等待三个 MCP 服务健康）
+4. 平台主服务：`platform-app`（等待三个中间件健康）
+5. 编排服务：`orchestrator`（等待网关健康）
+6. 前端：`web`（等待 `platform-app` 健康）
+7. 冒烟验证：`wcow-tools smoke-compose`（`up --wait` 会等待全部 12 个服务健康）
 
 ### 4.2 方式一：Docker Compose 一键启动（推荐）
 
@@ -83,6 +92,26 @@ platform-app :8080 ─→ web :3000
 | `infra/compose/.env-prod` | prod | 生产占位，部署前逐项填写真实值，真实密钥不得提交仓库 |
 
 #### dev 环境（发布中间件端口，项目名 `wcow`，便于本地调试）
+
+前置：准备 OpenObserve 凭据（`infra/secrets/openobserve.env` 不入库，首次需手动创建；已存在时不要覆盖，否则会重置登录密码）。
+
+bash：
+
+```bash
+mkdir -p infra/secrets
+printf 'ZO_ROOT_USER_EMAIL=root@wcow.local\nZO_ROOT_USER_PASSWORD=%sAa1!\n' "$(openssl rand -hex 16)" > infra/secrets/openobserve.env
+```
+
+PowerShell：
+
+```powershell
+New-Item -ItemType Directory -Force -Path infra/secrets | Out-Null
+$password = "$([guid]::NewGuid().ToString('N'))Aa1!"
+Set-Content -Path infra/secrets/openobserve.env -Value @(
+    "ZO_ROOT_USER_EMAIL=root@wcow.local"
+    "ZO_ROOT_USER_PASSWORD=$password"
+) -Encoding ascii
+```
 
 启动（一行命令）：
 
@@ -97,10 +126,13 @@ docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose
 | Web                   | http://localhost:3000               |
 | platform-app 健康检查 | http://localhost:8080/api/v1/health |
 | platform-gateway      | http://localhost:8081/mcp/mcp-code  |
+| OpenObserve           | http://localhost:5080               |
 | RabbitMQ 管理台       | http://localhost:15672              |
 | PostgreSQL            | localhost:5432                      |
 | Redis                 | localhost:6379                      |
 | RabbitMQ              | localhost:5672                      |
+
+OpenObserve 登录账号密码取自 `infra/secrets/openobserve.env` 的 `ZO_ROOT_USER_EMAIL` 与 `ZO_ROOT_USER_PASSWORD`；日志 stream 实际名为 `wcow_logs`，字段名被归一为小写（`traceid`、`step`、`timestamp`）。
 
 验证与停止（可选）：
 
@@ -109,9 +141,11 @@ uv run --package wcow-repo-tools wcow-tools smoke-compose
 docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml down -v
 ```
 
-dev 中间件数据保存在 `E:\software\wcow`（`postgres`、`redis`、`rabbitmq` 三个子目录），`down -v` 不影响该目录。
+dev 日志数据保存在 `D:\project\wcow\logs`（下含 `vector` 与 `openobserve` 两个子目录，由 `.env-dev` 的 `WCOW_LOG_DIR` 决定）；dev 中间件数据保存在 `E:\software\wcow`（`postgres`、`redis`、`rabbitmq` 三个子目录），`down -v` 不影响该目录。
 
 #### test 环境（不发布中间件端口，项目名 `wcow-test`，镜像 tag `:test`）
+
+test 环境的 `infra/secrets/openobserve.env` 同样不入库：可手动按上文生成，或直接执行 `scripts/ci-local.sh --compose` / `scripts/ci-local.ps1 -Compose`，脚本会在文件缺失时自动生成（已存在时不覆盖）。test 冒烟结束后会清理 `logs/` 目录。
 
 启动（一行命令）：
 
@@ -225,7 +259,7 @@ uv run --package wcow-mcp-intel mypy services/mcp-intel-python/src
 uv run --package wcow-mcp-intel pytest services/mcp-intel-python/tests
 
 # Go
-cd services/mcp-code-go && gofmt -l . && go vet ./... && go test ./...
+cd services/mcp-code-go && test -z "$(gofmt -l .)" && go vet ./... && go test ./...
 
 # Rust
 cd services/mcp-sandbox-rust && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
@@ -245,7 +279,8 @@ pnpm --filter wcow-web build
 
 触发方式：
 
-- `push` 到 `main` 分支
+- `push` 到 `main` 分支（校验 + 构建推送镜像）
+- `push` 到 `dev` 分支（仅校验，不推送镜像）
 - 任意 `pull_request`
 
 共 9 个 job：
@@ -259,7 +294,7 @@ pnpm --filter wcow-web build
 | `go`            | gofmt 检查、golangci-lint、go test                                               |
 | `rust`          | cargo fmt --check、clippy `-D warnings`、cargo test                              |
 | `web`           | pnpm lint、typecheck、test、build                                                |
-| `compose-smoke` | Compose 启动等待健康、`smoke-compose`、`down -v`                                 |
+| `compose-smoke` | 生成凭据、Compose 启动等待健康、`smoke-compose`、`down -v`、`rm -rf logs`       |
 | `images`        | 仅 `main` 分支，构建并推送 `ghcr.io/wcow/<service>` 镜像，无部署步骤             |
 
 ### 6.2 本地模拟 CI 启动脚本
@@ -283,137 +318,21 @@ powershell -ExecutionPolicy Bypass -File scripts/ci-local.ps1
 powershell -ExecutionPolicy Bypass -File scripts/ci-local.ps1 -Compose
 ```
 
-### 6.3 CI/CD 启动脚本内容
+本地脚本与 CI 的差异：本地无缓存、不推送镜像；Compose 段在 `infra/secrets/openobserve.env` 缺失时自动生成凭据（已存在时不覆盖），本地日志目录由 `.env-test` 的 `WCOW_LOG_DIR=../../logs` 决定且脚本不主动删除。
 
-`scripts/ci-local.sh`：
+### 6.3 本地 CI 脚本阶段说明
 
-```bash
-#!/usr/bin/env bash
-# 本地模拟 CI 脚本：按 CI 顺序执行全部门禁，传入 --compose 时追加 Compose 冒烟
-set -euo pipefail
+脚本正文以 `scripts/ci-local.sh` 与 `scripts/ci-local.ps1` 为准，此处只列阶段目的：
 
-# 定位仓库根目录并切换过去，保证所有命令路径一致
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
-WITH_COMPOSE="${1:-}"
-
-echo "[1/7] 契约与工具链"
-uv sync --frozen
-uv run --package wcow-repo-tools pytest tools/repo-tools/tests
-uv run --package wcow-repo-tools wcow-tools check-contracts
-uv run --package wcow-repo-tools wcow-tools generate-stubs --check
-uv run --package wcow-repo-tools wcow-tools test-hygiene
-
-echo "[2/7] Java"
-(cd services/platform-java && chmod +x gradlew && ./gradlew spotlessCheck test --max-workers=1)
-
-echo "[3/7] Python"
-uv run --package wcow-orchestrator ruff check services/orchestrator-python
-uv run --package wcow-orchestrator mypy services/orchestrator-python/src
-uv run --package wcow-orchestrator pytest services/orchestrator-python/tests
-uv run --package wcow-mcp-intel ruff check services/mcp-intel-python
-uv run --package wcow-mcp-intel mypy services/mcp-intel-python/src
-uv run --package wcow-mcp-intel pytest services/mcp-intel-python/tests
-
-echo "[4/7] Go"
-(cd services/mcp-code-go && test -z "$(gofmt -l .)" && go vet ./... && go test ./...)
-
-echo "[5/7] Rust"
-(cd services/mcp-sandbox-rust && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
-
-echo "[6/7] Web"
-pnpm install --frozen-lockfile
-pnpm --filter wcow-web lint
-pnpm --filter wcow-web typecheck
-pnpm --filter wcow-web test
-pnpm --filter wcow-web build
-
-# 可选第 7 段：使用 test 环境变量文件启动整套 Compose 并执行冒烟
-if [ "$WITH_COMPOSE" = "--compose" ]; then
-  echo "[7/7] Compose 冒烟"
-  docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
-  uv run --package wcow-repo-tools wcow-tools smoke-compose
-  docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml down -v
-fi
-
-echo "全部检查通过"
-```
-
-`scripts/ci-local.ps1`：
-
-```powershell
-# 本地模拟 CI 脚本：按 CI 顺序执行全部门禁，传入 -Compose 时追加 Compose 冒烟
-param([switch]$Compose)
-
-$ErrorActionPreference = "Stop"
-# 定位仓库根目录并切换过去，保证所有命令路径一致
-$Root = Split-Path -Parent $PSScriptRoot
-Set-Location $Root
-
-# 执行命令并检查退出码，非 0 时抛出异常终止后续步骤
-function Invoke-Checked {
-    param([scriptblock]$Action)
-    & $Action
-    if ($LASTEXITCODE -ne 0) {
-        throw "命令执行失败，退出码 $LASTEXITCODE"
-    }
-}
-
-Write-Host "[1/7] 契约与工具链"
-Invoke-Checked { uv sync --frozen }
-Invoke-Checked { uv run --package wcow-repo-tools pytest tools/repo-tools/tests }
-Invoke-Checked { uv run --package wcow-repo-tools wcow-tools check-contracts }
-Invoke-Checked { uv run --package wcow-repo-tools wcow-tools generate-stubs --check }
-Invoke-Checked { uv run --package wcow-repo-tools wcow-tools test-hygiene }
-
-Write-Host "[2/7] Java"
-Push-Location services/platform-java
-Invoke-Checked { .\gradlew.bat spotlessCheck test --max-workers=1 }
-Pop-Location
-
-Write-Host "[3/7] Python"
-Invoke-Checked { uv run --package wcow-orchestrator ruff check services/orchestrator-python }
-Invoke-Checked { uv run --package wcow-orchestrator mypy services/orchestrator-python/src }
-Invoke-Checked { uv run --package wcow-orchestrator pytest services/orchestrator-python/tests }
-Invoke-Checked { uv run --package wcow-mcp-intel ruff check services/mcp-intel-python }
-Invoke-Checked { uv run --package wcow-mcp-intel mypy services/mcp-intel-python/src }
-Invoke-Checked { uv run --package wcow-mcp-intel pytest services/mcp-intel-python/tests }
-
-Write-Host "[4/7] Go"
-Push-Location services/mcp-code-go
-Invoke-Checked { if (gofmt -l .) { throw "gofmt 检查失败" } }
-Invoke-Checked { go vet ./... }
-Invoke-Checked { go test ./... }
-Pop-Location
-
-Write-Host "[5/7] Rust"
-Push-Location services/mcp-sandbox-rust
-Invoke-Checked { cargo fmt --check }
-Invoke-Checked { cargo clippy --all-targets -- -D warnings }
-Invoke-Checked { cargo test }
-Pop-Location
-
-Write-Host "[6/7] Web"
-Invoke-Checked { pnpm install --frozen-lockfile }
-Invoke-Checked { pnpm --filter wcow-web lint }
-Invoke-Checked { pnpm --filter wcow-web typecheck }
-Invoke-Checked { pnpm --filter wcow-web test }
-Invoke-Checked { pnpm --filter wcow-web build }
-
-# 可选第 7 段：使用 test 环境变量文件启动整套 Compose 并执行冒烟
-if ($Compose) {
-    Write-Host "[7/7] Compose 冒烟"
-    try {
-        Invoke-Checked { docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait }
-        Invoke-Checked { uv run --package wcow-repo-tools wcow-tools smoke-compose }
-    }
-    finally {
-        docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml down -v
-    }
-}
-
-Write-Host "全部检查通过"
-```
+| 阶段 | 内容 | 前置条件 |
+| --- | --- | --- |
+| `[1/7]` 契约与工具链 | `uv sync --frozen`、repo-tools 测试、`check-contracts`、`generate-stubs --check`、`test-hygiene` | uv 可用 |
+| `[2/7]` Java | `spotlessCheck test --max-workers=1` | JDK 25 可用 |
+| `[3/7]` Python | orchestrator 与 mcp-intel 的 ruff、mypy、pytest | 已执行 `uv sync` |
+| `[4/7]` Go | gofmt 检查、`go vet`、`go test` | Go 1.25 可用 |
+| `[5/7]` Rust | `cargo fmt --check`、`cargo clippy -D warnings`、`cargo test` | Rust 工具链可用 |
+| `[6/7]` Web | `pnpm install --frozen-lockfile`、lint、typecheck、test、build | Node 24 与 pnpm 10 可用 |
+| `[7/7]` Compose 冒烟 | 生成凭据（缺失时）、`up -d --build --wait`、`smoke-compose`、`down -v` | 传入 `--compose` / `-Compose`，Docker 可用 |
 
 ### 6.4 发布镜像（仅 main 分支）
 
@@ -437,3 +356,5 @@ ghcr.io/wcow/web:<git-sha>
 - **为什么业务接口返回 404？** S1 只实现 `/api/v1/health`，其余业务路径只在 OpenAPI 中声明，尚未实现。
 - **为什么 MCP 工具调用返回 `NOT_IMPLEMENTED`？** 三个 MCP 服务当前都是 stub，统一返回未实现错误。
 - **契约改动后怎么同步？** 修改 `contracts/mcp/tools/*.json` 后执行 `uv run --package wcow-repo-tools wcow-tools generate-stubs`，再运行 `generate-stubs --check`。
+- **dev 启动报缺少 `infra/secrets/openobserve.env`？** 按 4.2 dev 小节的前置步骤先生成凭据文件。
+- **日志在哪看？** 主路径为 OpenObserve（`http://localhost:5080`，stream `wcow_logs`），`docker compose logs` 仅作兜底；详细说明见 `docs/logging-spec.md`。

@@ -14,7 +14,10 @@
 - 网络：`wcow-edge`（web、platform-app、platform-gateway）与 `wcow-internal`（platform-app、platform-gateway、orchestrator、mcp-code、mcp-intel、mcp-sandbox、postgres、redis、rabbitmq、openobserve、vector）。
 - 7 个业务服务带 `wcow.service=<服务名>` 标签供 Vector 采集；全部 12 个服务统一 `TZ=Asia/Shanghai` 与 `json-file` 日志轮转（`max-size=10m`、`max-file=3`）。
 - 仅发布 `web:3000`、`platform-app:8080`、`platform-gateway:8081`；mcp 三服务无 `ports`。
-- 全部服务配置 healthcheck，`depends_on` 使用 `condition: service_healthy`。
+- 全部 12 个服务均配置 healthcheck，`depends_on` 依赖条件分两类：
+  - 中间件与上游就绪依赖使用 `condition: service_healthy`：`platform-app` → postgres/redis/rabbitmq；`platform-gateway` → mcp-code/mcp-intel/mcp-sandbox；`web` → platform-app；`orchestrator` → platform-gateway。
+  - 日志采集链路使用 `condition: service_started`：7 个业务服务 → vector、`vector` → openobserve；采集链路不阻塞业务启动，Vector 自带重连。
+- `up --wait` 会等待全部 12 个服务的 healthcheck 通过，与 `depends_on` 条件无关。
 
 ```bash
 docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
@@ -35,11 +38,13 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 | `RABBITMQ_DEFAULT_PASS` | RabbitMQ 密码 |
 | `WCOW_IMAGE_TAG` | 镜像标签，prod 使用 |
 | `WCOW_LOG_DIR` | 日志数据绑定目录，dev 为 `D:\project\wcow\logs`，test 为 `../../logs`，prod 为 `/var/log/wcow` |
+| `WCOW_LOG_LEVEL` | 7 个业务服务的日志级别阈值，可选 `DEBUG`/`INFO`/`WARN`/`ERROR`，未设置默认 `INFO`，非法值回退 `INFO` |
 | `WCOW_DATA_DIR` | 中间件数据绑定目录，仅 dev 使用，为 `E:/software/wcow`，test 与 prod 不使用 |
 
 - 环境变量文件与 compose 同目录：`infra/compose/.env-dev`、`infra/compose/.env-test`、`infra/compose/.env-prod`，启动时通过 `--env-file` 指定。
 - `.env-dev`、`.env-test` 填写本地默认值；`.env-prod` 仅占位，真实密钥不得提交仓库；本地临时覆盖文件 `.env` / `.env.*` 不入库。
-- OpenObserve 账号密码放在 `infra/secrets/openobserve.env`（含 `ZO_ROOT_USER_EMAIL`、`ZO_ROOT_USER_PASSWORD` 两行），由 `openobserve` 与 `vector` 通过 `env_file` 读取，不写入 env 文件且不入库；CI 冒烟前用 `openssl rand -hex 16` 生成临时密码文件。
+- OpenObserve 账号密码放在 `infra/secrets/openobserve.env`（含 `ZO_ROOT_USER_EMAIL`、`ZO_ROOT_USER_PASSWORD` 两行），由 `openobserve` 与 `vector` 通过 `env_file` 读取，不写入 env 文件且不入库。CI 的 `compose-smoke` job 与本地脚本 `scripts/ci-local.sh --compose` / `scripts/ci-local.ps1 -Compose` 在文件缺失时用 `openssl rand -hex 16` 拼接固定后缀自动生成，已存在时不覆盖；本地手工执行 Compose 前需先按 README 4.2 创建该文件。
+- 日志数据目录由 `WCOW_LOG_DIR` 决定：dev 为 `D:\project\wcow\logs`（下含 `vector` 与 `openobserve` 两个子目录），test 为 `../../logs`（相对 `infra/compose/`），prod 为 `/var/log/wcow`；test 冒烟结束后清理 `logs/`，dev 日志保留。
 
 ## 4. CI 任务与门禁
 
@@ -78,6 +83,8 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 
 级别判定按"对谁有什么行动价值"分级，不按代码位置、开发者主观感受或临时调试习惯选择。`log.schema.json` 仅允许 `DEBUG`、`INFO`、`WARN`、`ERROR` 四级，各服务阈值由环境变量 `WCOW_LOG_LEVEL` 控制，默认 `INFO`，服务启动时在 INFO 日志中输出当前生效级别。
 
+实现位置：Java 在 `log4j2-spring.xml` 通过系统属性 `wcow.log.level` 设置 Root 级别，启动入口调用 `platform-common` 的 `LogLevelResolver` 解析 `WCOW_LOG_LEVEL` 并写入；Python 在 `logging_setup.py` 的 `resolve_log_level` 与 `configure_logging`；Go 在 `internal/logging/logging.go` 的 `ResolveLevel` 与 `New`；Rust 在 `src/logging.rs` 的 `resolve_log_filter_from` 与 `init_logging`（优先级 `WCOW_LOG_LEVEL` > `RUST_LOG` > `info`）；Web 在 `server-log-format.mjs` 的 `resolveLogLevel`/`shouldLog` 与 `server-logger.mjs` 加载时输出。
+
 | 级别 | 定位 | 必须使用的场景 | 禁止使用的场景 |
 | --- | --- | --- | --- |
 | `DEBUG` | 仅开发与排障诊断，默认不输出 | 请求/响应报文摘要、状态机内部分支与迁移细节、缓存命中/未命中、重试的中间过程、校验逐项结果、外部调用原始参数（脱敏后） | 正常业务流程里程碑、启动/关闭、请求完成摘要、任何需要运维在生产直接看到的结论 |
@@ -99,3 +106,13 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 - 密钥统一放 `infra/secrets/`，目录入库（`.gitkeep`），目录内密钥文件不入库且加入 `.dockerignore`；读取时校验路径必须位于 `infra/secrets/`。
 - 监测输出只写入 `temp/ci/<run_id>/`（`summary.json`、`summary.md`、失败 job 日志），程序只写不读；`temp/` 仅存放一次性内容。
 - 推送触发由 `.githooks/pre-push` 后台启动 watcher，启用方式：`git config core.hooksPath .githooks`。
+
+## 8. 依赖与版本规则
+
+- 依赖、基础镜像与 CI 运行环境一律使用固定版本号，禁止 `latest`、`stable` 等浮动标签；禁止 `SNAPSHOT`、`Alpha`、`Beta`、`RC`、`Milestone` 等预发布版本。
+- 固定版本选择当前项目技术栈兼容的最新稳定版本，优先级：兼容 > 最新 > 稳定。
+- 引入依赖或包按需、最小化：先确认现有依赖与标准库无法实现，不为单一小功能引入整套库。
+- 依赖只开启实际用到的能力（如 Cargo features、starter 粒度），禁止全量特性。
+- 仅开发或测试期使用的依赖放入开发依赖组（Python `[dependency-groups].dev`、Web `devDependencies`、Gradle `testImplementation`），不得进入运行时依赖。
+- 已无引用的依赖必须移除；新增依赖前核对传递依赖，排除未使用、重复或冲突的传递依赖。
+- Java 侧版本由根 `build.gradle` 的 Spring Boot 插件与 dependency-management 统一管理，模块脚本不写版本号。

@@ -138,6 +138,22 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 | console 包装 | `server-logger.mjs` | 通过 Symbol 防止重复包装，重写 debug/info/log/warn/error 输出单行 JSON；注册 `uncaughtException` 与 `unhandledRejection`，以 ERROR JSON 输出后退出码 1，非 Error 拒绝原因包装为 Error |
 | 容器镜像 | `services/web/Dockerfile` | 复制两个 mjs 到应用根目录，CMD 使用 `node --no-warnings --import ./server-logger.mjs services/web/server.js` |
 
+### 4.8 日志级别配置位置与优先级
+
+| 服务 | 配置位置 | 解析入口 | 优先级与默认值 |
+| --- | --- | --- | --- |
+| platform-app | `log4j2-spring.xml` Root 级别引用 `${sys:wcow.log.level:-INFO}` | `PlatformApplication.main` 调用 `LogLevelResolver.apply()` | `WCOW_LOG_LEVEL`，未设置或非法回退 `INFO` |
+| platform-gateway | `log4j2-spring.xml` Root 级别引用 `${sys:wcow.log.level:-INFO}` | `GatewayApplication.main` 调用 `LogLevelResolver.apply()` | 同上 |
+| orchestrator | `logging_setup.py` 的 `configure_logging` 设置 root 级别 | `resolve_log_level` | 同上 |
+| mcp-intel | `logging_setup.py` 的 `configure_logging` 设置 root 级别 | `resolve_log_level` | 同上 |
+| mcp-code | `internal/logging/logging.go` 的 `New` 使用 `slog.LevelVar` | `ResolveLevel` | 同上 |
+| mcp-sandbox | `src/logging.rs` 的 `init_logging` 构建 `EnvFilter` | `resolve_log_filter_from` | `WCOW_LOG_LEVEL` > `RUST_LOG` > `info`；`WCOW_LOG_LEVEL` 非法回退 `INFO` |
+| web | `server-logger.mjs` 模块加载时解析阈值 | `server-log-format.mjs` 的 `resolveLogLevel`/`shouldLog` | `WCOW_LOG_LEVEL`，未设置或非法回退 `INFO` |
+
+- 统一规则：`WCOW_LOG_LEVEL` 大小写不敏感，允许 `DEBUG`/`INFO`/`WARN`/`ERROR`；未设置默认 `INFO`；非法值回退 `INFO` 并输出一条 WARN；服务启动时输出一条 INFO 日志说明当前生效级别（`effectiveLevel` 字段或写在消息中）。
+- 阈值过滤：低于生效级别的日志不输出，统一由各服务日志框架或包装层过滤，业务代码禁止硬编码切换级别。
+- 环境变量注入：Compose 中 7 个业务服务 `environment` 均配置 `WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}`，默认值来源 `infra/compose/.env-*`。
+
 ## 5. 采集与存储配置
 
 | 项 | 配置 | 说明 |

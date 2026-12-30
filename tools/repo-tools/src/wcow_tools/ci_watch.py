@@ -172,6 +172,12 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """禁用自动重定向，便于日志下载时手动处理跨主机跳转并去掉鉴权头。"""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        """禁用 urllib 自动重定向。
+
+        调用方在 ``_request`` 中手动处理 3xx 跳转，并在跨主机跳转时去掉 ``Authorization`` 头，
+        避免 GitHub 鉴权凭据泄露给日志下载的签名地址。
+        参数 ``req/fp/code/msg/headers/newurl`` 为 urllib 标准签名；恒返回 ``None`` 表示不自动跟随。
+        """
         return None
 
 

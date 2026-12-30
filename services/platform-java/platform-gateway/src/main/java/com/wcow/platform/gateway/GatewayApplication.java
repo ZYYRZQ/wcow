@@ -1,5 +1,8 @@
 package com.wcow.platform.gateway;
 
+import com.wcow.platform.common.logging.LogLevelResolver;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
@@ -17,6 +20,16 @@ public class GatewayApplication {
    * @param args 命令行参数，原样透传给 SpringApplication
    */
   public static void main(String[] args) {
+    String rawLevel = System.getenv(LogLevelResolver.ENV_KEY);
+    String effectiveLevel = LogLevelResolver.apply();
+    Logger logger = LoggerFactory.getLogger(GatewayApplication.class);
+    // 非法配置先输出 WARN 提示已回退 INFO，再输出当前生效级别
+    if (rawLevel != null
+        && !rawLevel.strip().isEmpty()
+        && !effectiveLevel.equalsIgnoreCase(rawLevel.strip())) {
+      logger.warn("WCOW_LOG_LEVEL 非法，回退 INFO: {}", rawLevel);
+    }
+    logger.info("日志级别已生效: {}", effectiveLevel);
     SpringApplication.run(GatewayApplication.class, args);
   }
 }

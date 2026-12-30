@@ -1,4 +1,4 @@
-# 基础编排文件：定义全部 10 个服务、两个网络及健康检查
+# 基础编排文件：定义全部 12 个服务、两个网络及健康检查
 # 通过 docker-compose.dev.yml / test.yml / prod.yml 进行环境覆盖
 # 项目名统一为 wcow（容器名形如 wcow-web-1），test 覆盖文件可单独覆盖为 wcow-test
 name: wcow
@@ -70,6 +70,7 @@ services:
       dockerfile: platform-app/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}
       TZ: Asia/Shanghai
     labels:
       wcow.service: platform-app
@@ -104,6 +105,7 @@ services:
       dockerfile: platform-gateway/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}
       TZ: Asia/Shanghai
     labels:
       wcow.service: platform-gateway
@@ -137,6 +139,7 @@ services:
       dockerfile: services/orchestrator-python/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}
       TZ: Asia/Shanghai
     labels:
       wcow.service: orchestrator
@@ -163,6 +166,7 @@ services:
       dockerfile: Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}
       TZ: Asia/Shanghai
     labels:
       wcow.service: mcp-code
@@ -186,6 +190,7 @@ services:
       dockerfile: services/mcp-intel-python/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}
       TZ: Asia/Shanghai
     labels:
       wcow.service: mcp-intel
@@ -209,6 +214,7 @@ services:
       dockerfile: Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}
       TZ: Asia/Shanghai
     labels:
       wcow.service: mcp-sandbox
@@ -231,6 +237,7 @@ services:
       dockerfile: services/web/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}
       TZ: Asia/Shanghai
     labels:
       wcow.service: web

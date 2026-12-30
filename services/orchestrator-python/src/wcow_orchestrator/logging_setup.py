@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 import traceback
 import uuid
@@ -41,6 +42,17 @@ _LEVEL_MAP = {
 
 # 需要统一交由根日志器输出的第三方日志器名称
 _THIRD_PARTY_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "fastmcp", "httpx")
+
+# 控制日志级别阈值的环境变量名
+LOG_LEVEL_ENV = "WCOW_LOG_LEVEL"
+
+# 契约允许的日志级别名称到 logging 数值级别的映射
+_ALLOWED_LOG_LEVELS: dict[str, int] = {
+    "DEBUG": logging.DEBUG,
+    "INFO": logging.INFO,
+    "WARN": logging.WARNING,
+    "ERROR": logging.ERROR,
+}
 
 
 @dataclass(frozen=True)
@@ -173,6 +185,23 @@ def _format_error(exc_info: Any) -> dict[str, Any]:
     return {"type": type_name, "message": message, "stack": stack}
 
 
+def resolve_log_level(raw: str | None) -> tuple[int, str, bool]:
+    """解析 WCOW_LOG_LEVEL 环境变量。
+
+    参数：
+        raw: 环境变量原始值，未设置时为 None。
+    返回：
+        (logging 数值级别, 规范级别名, 是否非法回退)；未设置或空白默认 INFO，
+        非法值回退 INFO 并返回 True。
+    """
+    candidate = raw.strip().upper() if isinstance(raw, str) else ""
+    if not candidate:
+        return logging.INFO, "INFO", False
+    if candidate in _ALLOWED_LOG_LEVELS:
+        return _ALLOWED_LOG_LEVELS[candidate], candidate, False
+    return logging.INFO, "INFO", True
+
+
 def configure_logging(service: str) -> None:
     """配置根日志器与第三方日志器统一输出 JSON 到 stdout。
 
@@ -183,7 +212,6 @@ def configure_logging(service: str) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(formatter)
     root = logging.getLogger()
-    root.setLevel(logging.INFO)
     root.handlers.clear()
     root.addHandler(handler)
     # 将 Python warnings 输出接入统一 JSON 日志
@@ -192,3 +220,10 @@ def configure_logging(service: str) -> None:
         third_party = logging.getLogger(name)
         third_party.handlers.clear()
         third_party.propagate = True
+    raw_level = os.environ.get(LOG_LEVEL_ENV)
+    level_value, level_name, invalid = resolve_log_level(raw_level)
+    root.setLevel(level_value)
+    logger = logging.getLogger(__name__)
+    if invalid:
+        logger.warning("WCOW_LOG_LEVEL 非法，回退 INFO: %s", raw_level)
+    logger.info("日志级别已生效: %s", level_name)
