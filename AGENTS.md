@@ -34,8 +34,10 @@
 
 - 依赖、基础镜像与 CI 运行环境一律使用固定版本号，禁止 latest、stable 等浮动标签；禁止 SNAPSHOT、Alpha、Beta、RC、Milestone 等预发布版本。
 - 固定版本选择当前项目技术栈兼容的最新稳定版本，优先级：兼容 > 最新 > 稳定。
-- 依赖按需、最小化引入；能用现有依赖与标准库实现的不新增。
-- 新增依赖前核对传递依赖，排除未使用、重复或冲突的传递依赖。
+- 引入依赖或包按需、最小化：先确认现有依赖与标准库无法实现，不为单一小功能引入整套库。
+- 依赖只开启实际用到的能力（如 Cargo features、starter 粒度），禁止全量特性。
+- 仅开发或测试期使用的依赖放入开发依赖组（Python `[dependency-groups].dev`、Web `devDependencies`、Gradle `testImplementation`），不得进入运行时依赖。
+- 已无引用的依赖必须移除；新增依赖前核对传递依赖，排除未使用、重复或冲突的传递依赖。
 - Java 侧版本由根 `build.gradle` 的 Spring Boot 插件与 dependency-management 统一管理，模块脚本不写版本号。
 
 ## 4. 配置与运行
