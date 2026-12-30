@@ -49,6 +49,10 @@ func TraceMiddleware(next http.Handler) http.Handler {
 		if status == 0 {
 			status = http.StatusOK
 		}
+		// 健康检查成功请求不记录访问日志，避免容器探针产生日志噪声
+		if r.URL.Path == "/healthz" && status < 400 {
+			return
+		}
 		durationMs := time.Since(start).Milliseconds()
 		level := slog.LevelInfo
 		if status >= 500 {

@@ -188,6 +188,10 @@ pub async fn trace_middleware(req: Request, next: Next) -> Response {
                     .insert(HeaderName::from_static("x-trace-step"), value);
             }
             let status = response.status().as_u16();
+            // 健康检查成功请求不记录访问日志，避免容器探针产生日志噪声
+            if path == "/healthz" && status < 400 {
+                return response;
+            }
             let duration_ms = start.elapsed().as_millis() as u64;
             // 按响应状态码映射访问日志级别
             if status >= 500 {

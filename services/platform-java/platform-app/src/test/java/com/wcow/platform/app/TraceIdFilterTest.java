@@ -100,7 +100,7 @@ class TraceIdFilterTest {
   void generatesTraceWhenHeadersMissing() throws Exception {
     MvcResult result =
         mockMvc()
-            .perform(MockMvcRequestBuilders.get("/api/v1/health"))
+            .perform(MockMvcRequestBuilders.get("/api/v1/test/ok"))
             .andExpect(MockMvcResultMatchers.status().isOk())
             .andExpect(
                 MockMvcResultMatchers.header()
@@ -131,7 +131,7 @@ class TraceIdFilterTest {
   void reusesValidTraceHeaders() throws Exception {
     mockMvc()
         .perform(
-            MockMvcRequestBuilders.get("/api/v1/health")
+            MockMvcRequestBuilders.get("/api/v1/test/ok")
                 .header(TraceConstant.TRACE_ID_HEADER, "t-java-2")
                 .header(TraceConstant.TRACE_STEP_HEADER, "4"))
         .andExpect(MockMvcResultMatchers.status().isOk())
@@ -154,7 +154,7 @@ class TraceIdFilterTest {
       lines.clear();
       mockMvc()
           .perform(
-              MockMvcRequestBuilders.get("/api/v1/health")
+              MockMvcRequestBuilders.get("/api/v1/test/ok")
                   .header(TraceConstant.TRACE_ID_HEADER, "t-java-3")
                   .header(TraceConstant.TRACE_STEP_HEADER, step))
           .andExpect(MockMvcResultMatchers.header().string(TraceConstant.TRACE_STEP_HEADER, "1"));
@@ -171,7 +171,7 @@ class TraceIdFilterTest {
   @Test
   void accessLogLevelFollowsStatus() throws Exception {
     mockMvc()
-        .perform(MockMvcRequestBuilders.get("/api/v1/health"))
+        .perform(MockMvcRequestBuilders.get("/api/v1/test/ok"))
         .andExpect(MockMvcResultMatchers.status().isOk());
     mockMvc()
         .perform(MockMvcRequestBuilders.get("/api/v1/test/not-found"))
@@ -187,7 +187,7 @@ class TraceIdFilterTest {
     Assertions.assertEquals("ERROR", logs.get(2).get("level"));
     String message = String.valueOf(logs.get(0).get("message"));
     Assertions.assertTrue(message.contains("method=GET"));
-    Assertions.assertTrue(message.contains("path=/api/v1/health"));
+    Assertions.assertTrue(message.contains("path=/api/v1/test/ok"));
     Assertions.assertTrue(message.contains("status=200"));
     Assertions.assertTrue(message.contains("durationMs="));
   }
@@ -210,9 +210,15 @@ class TraceIdFilterTest {
     return result;
   }
 
-  /** 测试专用控制器，提供 404 与 500 响应端点。 */
+  /** 测试专用控制器，提供 200、404 与 500 响应端点。 */
   @RestController
   static class StatusController {
+
+    /** 返回 200 响应。 */
+    @GetMapping("/api/v1/test/ok")
+    ResponseEntity<Void> ok() {
+      return ResponseEntity.ok().build();
+    }
 
     /** 返回 404 响应。 */
     @GetMapping("/api/v1/test/not-found")

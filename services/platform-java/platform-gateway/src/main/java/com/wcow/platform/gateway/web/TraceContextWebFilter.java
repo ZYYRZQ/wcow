@@ -3,6 +3,7 @@ package com.wcow.platform.gateway.web;
 import com.wcow.platform.common.trace.TraceConstant;
 import com.wcow.platform.common.trace.TraceContextDto;
 import com.wcow.platform.gateway.logging.TraceContextLog;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +27,9 @@ import reactor.core.publisher.Mono;
 public class TraceContextWebFilter implements WebFilter {
 
   private static final Logger log = LoggerFactory.getLogger(TraceContextWebFilter.class);
+
+  /** 健康检查路径集合，命中且状态码小于 400 时跳过访问日志，避免容器探针日志噪声。 */
+  private static final Set<String> HEALTH_PATHS = Set.of("/actuator/health");
 
   /**
    * 解析追踪上下文并包裹下游调用链，响应完成后记录访问日志。
@@ -108,6 +112,10 @@ public class TraceContextWebFilter implements WebFilter {
     String method =
         exchange.getRequest().getMethod() == null ? "" : exchange.getRequest().getMethod().name();
     String path = exchange.getRequest().getPath().value();
+    // 健康检查成功请求不记录访问日志，异常状态仍保留日志便于排障
+    if (status < 400 && HEALTH_PATHS.contains(path)) {
+      return;
+    }
     String message =
         "request completed method="
             + method

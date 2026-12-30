@@ -7,6 +7,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Set;
 import java.util.UUID;
 import org.apache.logging.log4j.ThreadContext;
 import org.slf4j.Logger;
@@ -25,6 +26,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class TraceIdFilter extends OncePerRequestFilter {
 
   private static final Logger log = LoggerFactory.getLogger(TraceIdFilter.class);
+
+  /** 健康检查路径集合，命中且状态码小于 400 时跳过访问日志，避免容器探针日志噪声。 */
+  private static final Set<String> HEALTH_PATHS = Set.of("/api/v1/health", "/actuator/health");
 
   /**
    * 在请求进入业务处理前注入追踪上下文，请求完成后记录访问日志并清理线程上下文。
@@ -49,7 +53,10 @@ public class TraceIdFilter extends OncePerRequestFilter {
     try {
       filterChain.doFilter(request, response);
       long durationMs = (System.nanoTime() - start) / 1_000_000L;
-      logAccess(request, response, durationMs);
+      // 健康检查成功请求不记录访问日志，异常状态仍保留日志便于排障
+      if (!isHealthCheck(request.getRequestURI(), response.getStatus())) {
+        logAccess(request, response, durationMs);
+      }
     } finally {
       ThreadContext.clearAll();
     }
@@ -87,6 +94,17 @@ public class TraceIdFilter extends OncePerRequestFilter {
     } catch (NumberFormatException exception) {
       return TraceConstant.DEFAULT_STEP;
     }
+  }
+
+  /**
+   * 判断是否为成功响应下的健康检查请求。
+   *
+   * @param path 请求路径
+   * @param status 响应状态码
+   * @return 命中健康检查路径且状态码小于 400 时返回 true
+   */
+  private boolean isHealthCheck(String path, int status) {
+    return status < 400 && HEALTH_PATHS.contains(path);
   }
 
   /**

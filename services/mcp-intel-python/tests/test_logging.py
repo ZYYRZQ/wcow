@@ -45,7 +45,7 @@ def _access_logs(output: str) -> list[dict[str, Any]]:
 
 
 def test_p05_healthz_trace_headers_and_logs(capsys: pytest.CaptureFixture[str]) -> None:
-    """验证健康检查响应头回写与 JSON 访问日志一致。"""
+    """验证健康检查响应头回写且不输出访问日志。"""
     configure_logging("mcp-intel")
     with _client() as client:
         first = client.get("/healthz")
@@ -62,15 +62,7 @@ def test_p05_healthz_trace_headers_and_logs(capsys: pytest.CaptureFixture[str]) 
         assert second.headers["X-Trace-Step"] == "2"
 
     logs = _access_logs(capsys.readouterr().out)
-    assert len(logs) == 2
-    for entry in logs:
-        assert TIMESTAMP_PATTERN.match(entry["timestamp"])
-        assert entry["service"] == "mcp-intel"
-        assert "env" not in entry
-    assert logs[0]["traceId"] == first_trace
-    assert logs[0]["step"] == 1
-    assert logs[1]["traceId"] == "t-py-5"
-    assert logs[1]["step"] == 2
+    assert logs == []
 
 
 def test_p06_mcp_protocol_through_middleware(capsys: pytest.CaptureFixture[str]) -> None:

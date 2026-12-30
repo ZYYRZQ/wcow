@@ -97,17 +97,23 @@ def test_p02_level_mapping_and_error_object(capsys: pytest.CaptureFixture[str]) 
 def test_p03_middleware_echoes_trace_headers(capsys: pytest.CaptureFixture[str]) -> None:
     """验证无头与带追踪头请求的响应头回写与访问日志一致性。"""
     configure_logging("orchestrator")
-    client = TestClient(create_app())
-    first = client.get("/health")
+    app = create_app()
+
+    @app.get("/echo")
+    def echo() -> dict[str, str]:
+        return {"status": "ok"}
+
+    client = TestClient(app)
+    first = client.get("/echo")
     assert first.status_code == 200
-    assert first.json() == {"status": "ok", "service": "orchestrator"}
+    assert first.json() == {"status": "ok"}
     first_trace = first.headers["X-Trace-Id"]
     assert UUID_PATTERN.match(first_trace)
     assert first.headers["X-Trace-Step"] == "1"
 
-    second = client.get("/health", headers={"X-Trace-Id": "t-py-3", "X-Trace-Step": "5"})
+    second = client.get("/echo", headers={"X-Trace-Id": "t-py-3", "X-Trace-Step": "5"})
     assert second.status_code == 200
-    assert second.json() == {"status": "ok", "service": "orchestrator"}
+    assert second.json() == {"status": "ok"}
     assert second.headers["X-Trace-Id"] == "t-py-3"
     assert second.headers["X-Trace-Step"] == "5"
 
@@ -126,10 +132,16 @@ def test_p03_middleware_echoes_trace_headers(capsys: pytest.CaptureFixture[str])
 def test_p04_invalid_step_falls_back_to_one(capsys: pytest.CaptureFixture[str]) -> None:
     """验证非法步骤头归一为 1 且访问日志同步。"""
     configure_logging("orchestrator")
-    client = TestClient(create_app())
+    app = create_app()
+
+    @app.get("/echo")
+    def echo() -> dict[str, str]:
+        return {"status": "ok"}
+
+    client = TestClient(app)
     for step in ("bad", "0"):
         response = client.get(
-            "/health", headers={"X-Trace-Id": "t-py-4", "X-Trace-Step": step}
+            "/echo", headers={"X-Trace-Id": "t-py-4", "X-Trace-Step": step}
         )
         assert response.status_code == 200
         assert response.headers["X-Trace-Step"] == "1"

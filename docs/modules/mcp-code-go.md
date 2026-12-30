@@ -44,7 +44,7 @@ mcp-code-go/
 - `server.New()`：创建 `mcp.NewServer`，声明 `SupportedProtocolVersions: ["2025-11-25"]`，并调用 `tools.Register(server, contract.Tools)` 注册契约工具。
 - `server.Handler`：使用 `mcp.NewStreamableHTTPHandler` 包装 MCP 服务端为 HTTP 处理器。
 - `logging.New(service)`：创建 `slog.LevelVar` 并按 `WCOW_LOG_LEVEL` 设置阈值，`slog.NewJSONHandler` 通过 `ReplaceAttr` 将 `time`/`level`/`msg` 改写为 `timestamp`/`level`/`message`；`traceHandler` 追加 `service` 字段并在 context 带追踪上下文时追加 `traceId` 与 `step`。
-- `TraceMiddleware`：解析或生成 `X-Trace-Id`（32 位无连字符 UUID）与 `X-Trace-Step`（非法或 <=0 归一为 1），回写响应头并记录访问日志。
+- `TraceMiddleware`：解析或生成 `X-Trace-Id`（32 位无连字符 UUID）与 `X-Trace-Step`（非法或 <=0 归一为 1），回写响应头并记录访问日志；`/healthz` 状态码小于 400 时不输出访问日志。
 
 ## 4. 配置项与环境变量
 

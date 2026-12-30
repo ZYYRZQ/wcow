@@ -91,9 +91,8 @@ impl ServerHandler for SandboxServer {
     }
 }
 
-/// 健康检查处理函数，固定返回 {"status":"ok","service":"mcp-sandbox"}。
+/// 健康检查处理函数，固定返回 {"status":"ok","service":"mcp-sandbox"}，不输出日志避免探针噪声。
 async fn healthz() -> Json<Value> {
-    tracing::info!("healthz requested");
     Json(json!({"status": "ok", "service": "mcp-sandbox"}))
 }
 
@@ -207,6 +206,12 @@ mod tests {
         (guard, buffer)
     }
 
+    /// 测试用处理器：输出处理器日志并返回固定文本。
+    async fn echo() -> &'static str {
+        tracing::info!("echo requested");
+        "echo ok"
+    }
+
     /// R-04：合法追踪头下处理器日志与访问日志携带相同 traceId 与数字 step。
     #[tokio::test]
     async fn r_04_trace_headers_and_logs() {
@@ -216,11 +221,14 @@ mod tests {
             .expect("bind");
         let addr = listener.local_addr().expect("local addr");
         let server = tokio::spawn(async move {
-            axum::serve(listener, router()).await.expect("serve");
+            let app = Router::new()
+                .route("/echo", get(echo))
+                .layer(axum::middleware::from_fn(crate::logging::trace_middleware));
+            axum::serve(listener, app).await.expect("serve");
         });
         let response = send_raw(
             addr,
-            "GET /healthz HTTP/1.1\r\nHost: localhost\r\nX-Trace-Id: t-rs-4\r\nX-Trace-Step: 2\r\nConnection: close\r\n\r\n",
+            "GET /echo HTTP/1.1\r\nHost: localhost\r\nX-Trace-Id: t-rs-4\r\nX-Trace-Step: 2\r\nConnection: close\r\n\r\n",
         )
         .await;
         server.abort();
@@ -233,11 +241,11 @@ mod tests {
             header_value(&response, "x-trace-step").as_deref(),
             Some("2")
         );
-        assert!(response_body(&response).contains("mcp-sandbox"));
+        assert_eq!(response_body(&response), "echo ok");
         let logs = parse_logs(&buffer);
         let handler = logs
             .iter()
-            .find(|entry| entry["message"] == "healthz requested")
+            .find(|entry| entry["message"] == "echo requested")
             .expect("handler log");
         let access = logs
             .iter()

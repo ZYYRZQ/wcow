@@ -31,7 +31,7 @@ orchestrator-python/
 
 - 启动入口 `__main__.py`：先 `configure_logging("orchestrator")`，再 `uvicorn.run(create_app(), host="0.0.0.0", port=8000, log_config=None, access_log=False)`。
 - `configure_logging(service)`：清空 root 与第三方日志器（`uvicorn`、`uvicorn.error`、`uvicorn.access`、`fastmcp`、`httpx`）的 handler 并统一 propagate 到 root JSON Handler；启用 `logging.captureWarnings(True)`；读取 `WCOW_LOG_LEVEL` 解析级别设置 `root.setLevel`，非法值输出 WARN（回退 INFO），随后输出 INFO 日志“日志级别已生效: `<级别>`”。
-- 请求流程：`create_app` 注册的 `trace_middleware` 解析 `X-Trace-Id`/`X-Trace-Step`，用 `ContextVar` 绑定上下文，回写同名响应头，按状态码记录访问日志（`request completed method=... path=... status=... durationMs=...`，5xx→ERROR、4xx→WARN、其余→INFO），异常时 `logger.exception` 记录后重抛，`finally` 重置上下文。
+- 请求流程：`create_app` 注册的 `trace_middleware` 解析 `X-Trace-Id`/`X-Trace-Step`，用 `ContextVar` 绑定上下文，回写同名响应头，按状态码记录访问日志（`request completed method=... path=... status=... durationMs=...`，5xx→ERROR、4xx→WARN、其余→INFO），异常时 `logger.exception` 记录后重抛，`finally` 重置上下文；`/health` 状态码小于 400 时不输出访问日志。
 - `JsonFormatter`：输出 `timestamp`（固定 `+08:00` 毫秒）、`level`（`WARNING`→`WARN`、`CRITICAL`→`ERROR`）、`service`、可选 `traceId`+`step`、`logger`、`message`、可选结构化 `error`（`type`、`message`、`stack`），非标准属性写入根对象。
 
 ## 4. 配置项与环境变量

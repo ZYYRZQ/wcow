@@ -119,6 +119,12 @@ Set-Content -Path infra/secrets/openobserve.env -Value @(
 docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml up -d --build --wait
 ```
 
+仅重建并重启 6 个业务服务镜像（`web` 与中间件不动）：
+
+```powershell
+docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml up -d --build --wait platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox
+```
+
 访问地址：
 
 | 服务                  | 地址                                |
@@ -153,6 +159,12 @@ test 环境的 `infra/secrets/openobserve.env` 同样不入库：可手动按上
 docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
 ```
 
+仅重建并重启 6 个业务服务镜像（`web` 与中间件不动）：
+
+```powershell
+docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox
+```
+
 验证与停止（可选）：
 
 ```bash
@@ -162,8 +174,16 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 
 #### prod 环境（仅配置占位，不执行部署）
 
+校验配置：
+
 ```bash
 docker compose --env-file infra/compose/.env-prod -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml config
+```
+
+仅重建并重启 6 个业务服务镜像（`web` 与中间件不动，需先填写 `.env-prod` 真实配置）：
+
+```powershell
+docker compose --env-file infra/compose/.env-prod -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml up -d --build --wait platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox
 ```
 
 ### 4.3 方式二：本地逐服务启动（开发调试）

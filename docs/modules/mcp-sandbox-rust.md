@@ -41,7 +41,7 @@ mcp-sandbox-rust/
 - `init_logging(service)`：通过 `resolve_log_filter` 解析级别（`WCOW_LOG_LEVEL` > `RUST_LOG` > `info`），构建 `EnvFilter`，注册 stdout Subscriber 与 `JsonLogFormatter`，安装 panic hook；`WCOW_LOG_LEVEL` 非法时输出 WARN 回退 INFO，随后输出 INFO 日志“日志级别已生效”（`effectiveLevel` 字段）。
 - `server::router()`：创建 `LocalSessionManager`，配置 `allowed_hosts`（`localhost`、`127.0.0.1`、`::1`、`mcp-sandbox`），挂载 `/mcp`（Streamable HTTP 服务）、`/healthz`，并统一挂载 `trace_middleware`。
 - `SandboxServer`：`list_tools_result` 按 `contract::tools_gen::TOOLS` 构造工具列表；`call_tool_result` 统一返回 `CallToolResult::error` 与 `stub_error(name)` 文本；`supported_protocol_versions` 仅返回 `2025-11-25`。
-- `trace_middleware`：解析 `X-Trace-Id`/`X-Trace-Step`，在 `tokio::task_local! TRACE` 作用域内执行下游，回写响应头，按状态码记录访问日志（5xx ERROR、4xx WARN、其余 INFO）。
+- `trace_middleware`：解析 `X-Trace-Id`/`X-Trace-Step`，在 `tokio::task_local! TRACE` 作用域内执行下游，回写响应头，按状态码记录访问日志（5xx ERROR、4xx WARN、其余 INFO）；`/healthz` 状态码小于 400 时不输出访问日志。
 
 ## 4. 配置项与环境变量
 

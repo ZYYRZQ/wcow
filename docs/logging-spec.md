@@ -57,6 +57,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 - 下游传播：网关调用上游 MCP 服务时透传 `X-Trace-Id`，并将 `X-Trace-Step` 设为当前 step + 1。
 - 错误响应：`ErrorDto.traceId` 与当前请求 `traceId` 一致；网关异常处理器优先读取请求上下文，缺失时兜底生成去除连字符的 UUID 与 step=1。
 - 访问日志：固定消息格式 `request completed method=<METHOD> path=<PATH> status=<STATUS> durationMs=<MS>`；状态码 `>=500` 记 ERROR，`400-499` 记 WARN，其余记 INFO。
+- 健康检查请求：`platform-app` 的 `/api/v1/health`、`/actuator/health`，`platform-gateway` 的 `/actuator/health`，`orchestrator` 的 `/health`，`mcp-intel`、`mcp-code`、`mcp-sandbox` 的 `/healthz` 在状态码小于 400 时不输出访问日志，避免容器探针日志噪声；异常状态仍保留访问日志。
 - 错误日志：未捕获异常与上游错误使用带 `error` 对象的 ERROR 日志，且带当前 `traceId` 与 `step`。
 
 ## 4. 各服务实现结构

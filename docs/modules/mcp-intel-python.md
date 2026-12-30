@@ -40,7 +40,7 @@ mcp-intel-python/
 - 启动入口 `__main__.py`：先 `configure_logging("mcp-intel")`，再用 `build_server().http_app(middleware=[Middleware(TraceLogMiddleware)])` 构建应用，最后 `uvicorn.run(app, host="0.0.0.0", port=9102, log_config=None, access_log=False)`。
 - `build_server`：创建 `FastMCP("mcp-intel")`，遍历 `contract.tools_gen.TOOL_SPECS`，以 `FunctionTool(name, description, parameters=input_schema, fn=stub_tool(name))` 注册工具，并挂载 `GET /healthz` 返回 `{"status":"ok","service":"mcp-intel"}`。
 - `stub_tool(name)`：调用即抛出 `ToolError`，消息体为 `error_dto(name)` 的 JSON（`code=NOT_IMPLEMENTED`、`message="<tool> is not implemented"`、`traceId` 为 32 位随机十六进制、`retryable=false`、`details=null`）。
-- `TraceLogMiddleware`：解析 `X-Trace-Id`/`X-Trace-Step`、绑定上下文、回写响应头、记录访问日志、异常记录后重抛、`finally` 重置上下文。
+- `TraceLogMiddleware`：解析 `X-Trace-Id`/`X-Trace-Step`、绑定上下文、回写响应头、记录访问日志、异常记录后重抛、`finally` 重置上下文；`/healthz` 状态码小于 400 时不输出访问日志。
 - `logging_setup`：与 orchestrator 同结构的 `JsonFormatter`、`ContextVar`、`captureWarnings(True)`、`resolve_log_level` 与启动生效级别输出。
 
 ## 4. 配置项与环境变量

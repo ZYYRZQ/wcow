@@ -75,7 +75,7 @@ platform-app/
 ## 7. 日志与错误处理
 
 - 日志框架：Log4j2，`log4j2-spring.xml` 的 Root 级别为 `${sys:wcow.log.level:-INFO}`，Console Appender 使用 `JsonLogLayout service="platform-app"`。
-- 访问日志：5xx 记 ERROR、4xx 记 WARN、其余记 INFO，带当前请求 `traceId` 与 `step`。
+- 访问日志：5xx 记 ERROR、4xx 记 WARN、其余记 INFO，带当前请求 `traceId` 与 `step`；`/api/v1/health`、`/actuator/health` 状态码小于 400 时不输出访问日志。
 - 未预期异常由 `GlobalExceptionHandler` 记录 ERROR（含 `error` 对象）并返回 500 `INTERNAL`。
 - 业务异常通过 `PlatformException` 抛出，按 `ErrorCode` 映射状态码与 `retryable`。
 

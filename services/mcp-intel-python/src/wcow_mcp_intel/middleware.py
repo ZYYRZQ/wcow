@@ -40,17 +40,19 @@ class TraceLogMiddleware(BaseHTTPMiddleware):
             response.headers["X-Trace-Id"] = trace.trace_id
             response.headers["X-Trace-Step"] = str(trace.step)
             duration_ms = int((time.perf_counter() - start) * 1000)
-            message = (
-                f"request completed method={request.method} path={request.url.path}"
-                f" status={response.status_code} durationMs={duration_ms}"
-            )
-            # 按响应状态码映射访问日志级别
-            if response.status_code >= 500:
-                logger.error(message)
-            elif response.status_code >= 400:
-                logger.warning(message)
-            else:
-                logger.info(message)
+            # 健康检查成功请求不记录访问日志，避免容器探针产生日志噪声
+            if not (request.url.path == "/healthz" and response.status_code < 400):
+                message = (
+                    f"request completed method={request.method} path={request.url.path}"
+                    f" status={response.status_code} durationMs={duration_ms}"
+                )
+                # 按响应状态码映射访问日志级别
+                if response.status_code >= 500:
+                    logger.error(message)
+                elif response.status_code >= 400:
+                    logger.warning(message)
+                else:
+                    logger.info(message)
             return response
         except Exception:
             duration_ms = int((time.perf_counter() - start) * 1000)

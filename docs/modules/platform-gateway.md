@@ -87,7 +87,7 @@ platform-gateway/
 
 - 日志框架：Log4j2，`log4j2-spring.xml` 的 Root 级别为 `${sys:wcow.log.level:-INFO}`，Console 使用 `JsonLogLayout service="platform-gateway"`。
 - 追踪上下文在 Reactor 回调中由 `TraceContextLog` 显式写入/清理 `ThreadContext`，避免线程切换丢字段。
-- 访问日志由 `TraceContextWebFilter` 记录，格式与级别映射同 `platform-app`。
+- 访问日志由 `TraceContextWebFilter` 记录，格式与级别映射同 `platform-app`；`/actuator/health` 状态码小于 400 时不输出访问日志。
 - 错误归一化规则：`PlatformException` 保留原错误码；超时类异常（`ReadTimeoutException`、`TimeoutException`、类名含 `Timeout`）映射为可重试 `TIMEOUT`；其余映射为 `UPSTREAM_ERROR`；JSON-RPC 错误码 `-32700/-32600/-32602`→`INVALID_ARGUMENT`、`-32601`→`NOT_FOUND`、`-32603`→`INTERNAL`、其余→`UPSTREAM_ERROR`。
 - 全部归一化方法接收调用方 traceId，禁止内部随机生成。
 
