@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wcow.local/contracts/common/log.schema.json",
+  "title": "LogEvent",
+  "type": "object",
+  "required": ["timestamp", "level", "service", "message"],
+  "additionalProperties": true,
+  "dependentRequired": {
+    "traceId": ["step"],
+    "step": ["traceId"]
+  },
+  "properties": {
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\+08:00$"
+    },
+    "level": {
+      "type": "string",
+      "enum": ["DEBUG", "INFO", "WARN", "ERROR"]
+    },
+    "service": {
+      "type": "string",
+      "enum": [
+        "platform-app",
+        "platform-gateway",
+        "orchestrator",
+        "mcp-code",
+        "mcp-intel",
+        "mcp-sandbox",
+        "web"
+      ]
+    },
+    "traceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "step": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "logger": {
+      "type": "string",
+      "minLength": 1
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "error": {
+      "type": ["object", "null"],
+      "required": ["type", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stack": {
+          "type": ["string", "null"]
+        }
+      }
+    }
+  }
+}

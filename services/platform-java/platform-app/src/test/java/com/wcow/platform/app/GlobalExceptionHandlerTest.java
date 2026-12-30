@@ -35,19 +35,20 @@ class GlobalExceptionHandlerTest {
   }
 
   /**
-   * 验证抛出 NOT_FOUND 平台异常时返回 404 与对应错误字段。
+   * 验证抛出 NOT_FOUND 平台异常时返回 404 与对应错误字段，且错误响应 traceId 与请求头一致。
    *
    * @throws Exception 请求执行异常
    */
   @Test
   void platformExceptionReturnsNotFoundErrorDto() throws Exception {
     mockMvc()
-        .perform(MockMvcRequestBuilders.get("/api/v1/test/not-found"))
+        .perform(
+            MockMvcRequestBuilders.get("/api/v1/test/not-found").header("X-Trace-Id", "t-java-err"))
         .andExpect(MockMvcResultMatchers.status().isNotFound())
         .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("NOT_FOUND"))
         .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("任务不存在"))
         .andExpect(MockMvcResultMatchers.jsonPath("$.retryable").value(false))
-        .andExpect(MockMvcResultMatchers.jsonPath("$.traceId").isNotEmpty());
+        .andExpect(MockMvcResultMatchers.jsonPath("$.traceId").value("t-java-err"));
   }
 
   /**

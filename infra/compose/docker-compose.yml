@@ -2,6 +2,12 @@
 # 通过 docker-compose.dev.yml / test.yml / prod.yml 进行环境覆盖
 # 项目名统一为 wcow（容器名形如 wcow-web-1），test 覆盖文件可单独覆盖为 wcow-test
 name: wcow
+# 统一容器日志轮转配置：单文件 10MB，最多保留 3 个文件
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 services:
   # PostgreSQL（带 pgvector 扩展），存储任务、事件与向量数据
   postgres:
@@ -11,8 +17,10 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-wcow}
       POSTGRES_USER: ${POSTGRES_USER:-wcow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wcow}
+      TZ: Asia/Shanghai
     networks:
       - wcow-internal
+    logging: *default-logging
     healthcheck:
       # 使用 pg_isready 探活，依赖方通过 service_healthy 等待其就绪
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wcow} -d ${POSTGRES_DB:-wcow}"]
@@ -25,10 +33,12 @@ services:
     image: redis:8-alpine
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-wcow}
+      TZ: Asia/Shanghai
     # 启动时通过 --requirepass 指定访问密码
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wcow}"]
     networks:
       - wcow-internal
+    logging: *default-logging
     healthcheck:
       # 携带密码执行 ping，输出包含 PONG 视为健康
       test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-wcow} ping | grep PONG"]
@@ -42,8 +52,10 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-wcow}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-wcow}
+      TZ: Asia/Shanghai
     networks:
       - wcow-internal
+    logging: *default-logging
     healthcheck:
       # 通过 rabbitmq-diagnostics ping 检查节点存活
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
@@ -58,6 +70,9 @@ services:
       dockerfile: platform-app/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      TZ: Asia/Shanghai
+    labels:
+      wcow.service: platform-app
     ports:
       - "8080:8080"
     networks:
@@ -72,6 +87,9 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      vector:
+        condition: service_started
+    logging: *default-logging
     healthcheck:
       # 调用应用健康检查接口判断服务可用性
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/v1/health || exit 1"]
@@ -86,6 +104,9 @@ services:
       dockerfile: platform-gateway/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      TZ: Asia/Shanghai
+    labels:
+      wcow.service: platform-gateway
     ports:
       - "8081:8081"
     networks:
@@ -99,6 +120,9 @@ services:
         condition: service_healthy
       mcp-sandbox:
         condition: service_healthy
+      vector:
+        condition: service_started
+    logging: *default-logging
     healthcheck:
       # 通过 Spring Actuator 健康端点探活
       test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health || exit 1"]
@@ -113,12 +137,18 @@ services:
       dockerfile: services/orchestrator-python/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      TZ: Asia/Shanghai
+    labels:
+      wcow.service: orchestrator
     networks:
       - wcow-internal
     depends_on:
       # 依赖平台网关健康后启动
       platform-gateway:
         condition: service_healthy
+      vector:
+        condition: service_started
+    logging: *default-logging
     healthcheck:
       # 使用 Python 标准库请求 /health 端点，无需额外安装 curl
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
@@ -133,8 +163,15 @@ services:
       dockerfile: Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      TZ: Asia/Shanghai
+    labels:
+      wcow.service: mcp-code
     networks:
       - wcow-internal
+    depends_on:
+      vector:
+        condition: service_started
+    logging: *default-logging
     healthcheck:
       # 使用 busybox wget 请求 /healthz
       test: ["CMD-SHELL", "wget -qO- http://localhost:9101/healthz || exit 1"]
@@ -149,8 +186,15 @@ services:
       dockerfile: services/mcp-intel-python/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      TZ: Asia/Shanghai
+    labels:
+      wcow.service: mcp-intel
     networks:
       - wcow-internal
+    depends_on:
+      vector:
+        condition: service_started
+    logging: *default-logging
     healthcheck:
       # 使用 Python 标准库请求 /healthz
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9102/healthz')\""]
@@ -165,8 +209,15 @@ services:
       dockerfile: Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      TZ: Asia/Shanghai
+    labels:
+      wcow.service: mcp-sandbox
     networks:
       - wcow-internal
+    depends_on:
+      vector:
+        condition: service_started
+    logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:9103/healthz || exit 1"]
       interval: 5s
@@ -180,6 +231,9 @@ services:
       dockerfile: services/web/Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
+      TZ: Asia/Shanghai
+    labels:
+      wcow.service: web
     ports:
       - "3000:3000"
     networks:
@@ -189,15 +243,63 @@ services:
       # 等待平台应用健康后再启动
       platform-app:
         condition: service_healthy
+      vector:
+        condition: service_started
+    logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000 || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 30
 
+  # OpenObserve 日志存储与查询服务，数据目录绑定到宿主机 WCOW_LOG_DIR
+  openobserve:
+    image: openobserve/openobserve:v1.3.0
+    env_file:
+      - ../secrets/openobserve.env
+    environment:
+      ZO_COMPACT_DATA_RETENTION_DAYS: "7"
+      ZO_COMPACT_PARQUET_COMPRESSION: zstd
+      ZO_TELEMETRY: "false"
+      TZ: Asia/Shanghai
+    volumes:
+      - ${WCOW_LOG_DIR}/openobserve:/data
+    networks:
+      - wcow-internal
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "/openobserve", "--version"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Vector 日志采集与转发服务，采集业务容器日志转发至 OpenObserve
+  vector:
+    image: timberio/vector:0.64.0-alpine
+    env_file:
+      - ../secrets/openobserve.env
+    environment:
+      TZ: Asia/Shanghai
+      VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ../vector/vector.yaml:/etc/vector/vector.yaml:ro
+      - ${WCOW_LOG_DIR}/vector:/var/lib/vector
+    networks:
+      - wcow-internal
+    depends_on:
+      openobserve:
+        condition: service_started
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8686/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 # 网络定义：
 # wcow-edge 承载对外暴露的服务（platform-app、platform-gateway、web）
-# wcow-internal 承载中间件与内部服务间通信
+# wcow-internal 承载中间件、日志服务与内部服务间通信
 networks:
   wcow-edge:
     driver: bridge

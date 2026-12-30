@@ -10,6 +10,7 @@ wcow/
 ├── package.json                           # 根私有包 wcow
 ├── contracts/                             # 冻结契约
 │   ├── common/error.schema.json
+│   ├── common/log.schema.json
 │   ├── mcp/tool.schema.json
 │   ├── mcp/tools/*.json
 │   ├── events/event-envelope.schema.json
@@ -31,6 +32,8 @@ wcow/
 │   ├── orchestrator-python/
 │   └── web/
 ├── infra/compose/                         # base/dev/test/prod compose
+├── infra/vector/vector.yaml               # Vector 采集与转发配置
+├── infra/secrets/                         # 本地密钥目录（内容不入库）
 └── .github/workflows/ci.yml
 ```
 

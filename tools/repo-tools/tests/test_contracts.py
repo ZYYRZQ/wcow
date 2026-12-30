@@ -11,8 +11,11 @@ from jsonschema import Draft202012Validator
 from wcow_tools.contracts import (
     ERROR_CODES,
     EVENT_TYPES,
+    LOG_LEVELS,
+    LOG_SERVICES,
     PAYLOAD_SCHEMAS,
     SERVICES,
+    _check_logs,
     check_contracts,
     check_openapi_restful,
     load_tools,
@@ -195,3 +198,138 @@ def test_ct11_asyncapi() -> None:
 
 def test_ct14_check_contracts_repository() -> None:
     assert check_contracts(CONTRACTS) == []
+
+
+def _log_validator() -> Draft202012Validator:
+    """加载统一日志 schema 校验器。"""
+    return _validator(_load_schema("common/log.schema.json"))
+
+
+def _base_log() -> dict[str, Any]:
+    """构造一条满足日志 schema 的基础样例。"""
+    return {
+        "timestamp": "2026-12-30T10:00:00.000+08:00",
+        "level": "INFO",
+        "service": "web",
+        "message": "hello",
+    }
+
+
+def test_log_ct01_missing_required_fields_fail() -> None:
+    validator = _log_validator()
+    for field in ("timestamp", "level", "service", "message"):
+        sample = _base_log()
+        del sample[field]
+        errors = list(validator.iter_errors(sample))
+        assert errors, field
+        assert any(field in list(error.absolute_path) or field in error.message for error in errors)
+
+
+def test_log_ct02_invalid_timestamp_fail() -> None:
+    validator = _log_validator()
+    for timestamp in (
+        "2026-12-29T21:18:01+08:00",
+        "2026-12-29T21:18:01.123Z",
+        "2026-12-29T21:18:01.123+00:00",
+    ):
+        sample = _base_log()
+        sample["timestamp"] = timestamp
+        assert list(validator.iter_errors(sample)), timestamp
+
+
+def test_log_ct03_invalid_level_fail() -> None:
+    validator = _log_validator()
+    assert set(LOG_LEVELS) == {"DEBUG", "INFO", "WARN", "ERROR"}
+    for level in ("info", "WARNING", "TRACE"):
+        sample = _base_log()
+        sample["level"] = level
+        assert list(validator.iter_errors(sample)), level
+
+
+def test_log_ct04_unknown_service_fails() -> None:
+    validator = _log_validator()
+    assert len(LOG_SERVICES) == 7
+    sample = _base_log()
+    sample["service"] = "unknown"
+    assert list(validator.iter_errors(sample)) != []
+
+
+def test_log_ct05_trace_and_step_pair_rules() -> None:
+    validator = _log_validator()
+    invalid_pairs = (
+        {"traceId": "t-1"},
+        {"step": 1},
+        {"traceId": "t-1", "step": 0},
+        {"traceId": "t-1", "step": -1},
+        {"traceId": "t-1", "step": "1"},
+        {"traceId": "t-1", "step": 1.5},
+    )
+    for pair in invalid_pairs:
+        sample = _base_log()
+        sample.update(pair)
+        assert list(validator.iter_errors(sample)), pair
+
+
+def test_log_ct06_invalid_error_object_fails() -> None:
+    validator = _log_validator()
+    invalid_errors: tuple[Any, ...] = (
+        "boom",
+        {"type": "Error"},
+        {"type": "Error", "message": "bad", "stack": 123},
+    )
+    for error in invalid_errors:
+        sample = _base_log()
+        sample["level"] = "ERROR"
+        sample["error"] = error
+        assert list(validator.iter_errors(sample)), error
+
+
+def test_log_ct07_additional_fields_allowed() -> None:
+    validator = _log_validator()
+    sample = _base_log()
+    sample.update(
+        {
+            "method": "GET",
+            "path": "/health",
+            "status": 200,
+            "durationMs": 1,
+            "containerName": "wcow-web-1",
+            "parseError": True,
+        }
+    )
+    assert list(validator.iter_errors(sample)) == []
+
+
+def test_log_ct08_examples_coverage_enforced(tmp_path: Path) -> None:
+    import shutil
+
+    contracts_dir = tmp_path / "contracts"
+    shutil.copytree(CONTRACTS, contracts_dir)
+    examples_path = contracts_dir / "common" / "examples" / "logs.json"
+    samples = json.loads(examples_path.read_text(encoding="utf-8"))
+    without_web = [sample for sample in samples if sample.get("service") != "web"]
+    examples_path.write_text(json.dumps(without_web), encoding="utf-8")
+    errors = _check_logs(contracts_dir)
+    assert any("web" in error for error in errors)
+
+    traced_only = [
+        sample for sample in samples if "traceId" in sample or "step" in sample
+    ]
+    examples_path.write_text(json.dumps(traced_only), encoding="utf-8")
+    errors = _check_logs(contracts_dir)
+    assert any("no-trace" in error for error in errors)
+
+
+def test_log_invalid_fixtures_fail() -> None:
+    validator = _log_validator()
+    fixture_names = (
+        "bad_log_missing_timestamp.json",
+        "bad_log_timestamp_no_millis.json",
+        "bad_log_lowercase_level.json",
+        "bad_log_trace_without_step.json",
+        "bad_log_unknown_service.json",
+        "bad_log_error_not_object.json",
+    )
+    for name in fixture_names:
+        sample = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+        assert list(validator.iter_errors(sample)), name

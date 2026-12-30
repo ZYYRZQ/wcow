@@ -1,5 +1,7 @@
 package com.wcow.platform.gateway;
 
+import com.wcow.platform.common.trace.TraceConstant;
+import com.wcow.platform.common.trace.TraceContextDto;
 import com.wcow.platform.gateway.config.UpstreamProperties;
 import com.wcow.platform.gateway.error.McpErrorNormalizer;
 import com.wcow.platform.gateway.proxy.McpProtocolConstant;
@@ -7,7 +9,12 @@ import com.wcow.platform.gateway.proxy.McpProxyClient;
 import com.wcow.platform.gateway.proxy.McpProxyController;
 import com.wcow.platform.gateway.proxy.ProxyResult;
 import com.wcow.platform.gateway.web.GatewayExceptionHandler;
+import com.wcow.platform.gateway.web.TraceContextWebFilter;
+import io.netty.handler.timeout.ReadTimeoutException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -53,6 +60,7 @@ class McpProxyControllerTest {
     webTestClient =
         WebTestClient.bindToController(controller)
             .controllerAdvice(new GatewayExceptionHandler())
+            .webFilter(new TraceContextWebFilter())
             .build();
   }
 
@@ -65,7 +73,8 @@ class McpProxyControllerTest {
                 Mockito.anyString(),
                 Mockito.eq("s1"),
                 Mockito.anyString(),
-                Mockito.eq(McpProtocolConstant.VERSION)))
+                Mockito.eq(McpProtocolConstant.VERSION),
+                Mockito.any(TraceContextDto.class)))
         .thenReturn(
             Mono.just(
                 new ProxyResult(
@@ -91,11 +100,12 @@ class McpProxyControllerTest {
 
     Mockito.verify(client)
         .forward(
-            "mcp-code",
-            "{}",
-            "s1",
-            "application/json, text/event-stream",
-            McpProtocolConstant.VERSION);
+            Mockito.eq("mcp-code"),
+            Mockito.eq("{}"),
+            Mockito.eq("s1"),
+            Mockito.eq("application/json, text/event-stream"),
+            Mockito.eq(McpProtocolConstant.VERSION),
+            Mockito.any(TraceContextDto.class));
   }
 
   /** 验证未知服务名直接返回 404 NOT_FOUND，且不会调用上游客户端。 */
@@ -127,7 +137,8 @@ class McpProxyControllerTest {
                 Mockito.anyString(),
                 Mockito.any(),
                 Mockito.anyString(),
-                Mockito.eq(McpProtocolConstant.VERSION)))
+                Mockito.eq(McpProtocolConstant.VERSION),
+                Mockito.any(TraceContextDto.class)))
         .thenReturn(Mono.just(new ProxyResult(503, "bad gateway", null, "text/plain")));
 
     webTestClient
@@ -156,7 +167,8 @@ class McpProxyControllerTest {
                 Mockito.eq(body),
                 Mockito.isNull(),
                 Mockito.anyString(),
-                Mockito.isNull()))
+                Mockito.isNull(),
+                Mockito.any(TraceContextDto.class)))
         .thenReturn(
             Mono.just(
                 new ProxyResult(
@@ -180,7 +192,13 @@ class McpProxyControllerTest {
         .isEqualTo(McpProtocolConstant.VERSION);
 
     Mockito.verify(client)
-        .forward("mcp-code", body, null, "application/json, text/event-stream", null);
+        .forward(
+            Mockito.eq("mcp-code"),
+            Mockito.eq(body),
+            Mockito.isNull(),
+            Mockito.eq("application/json, text/event-stream"),
+            Mockito.isNull(),
+            Mockito.any(TraceContextDto.class));
   }
 
   /** 验证 initialize 协议版本不匹配时返回 400，且不调用上游。 */
@@ -238,5 +256,74 @@ class McpProxyControllerTest {
         .isEqualTo("INVALID_ARGUMENT");
 
     Mockito.verifyNoInteractions(client);
+  }
+
+  /**
+   * 验证上游 500 与超时两种错误响应 traceId 复用请求头，错误日志携带 traceId、step 与 error 对象。
+   *
+   * @throws Exception 解析日志 JSON 失败
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  void upstreamErrorsReuseTraceContextInResponseAndLogs() throws Exception {
+    Mockito.when(
+            client.forward(
+                Mockito.eq("mcp-code"),
+                Mockito.anyString(),
+                Mockito.any(),
+                Mockito.anyString(),
+                Mockito.eq(McpProtocolConstant.VERSION),
+                Mockito.any(TraceContextDto.class)))
+        .thenReturn(Mono.just(new ProxyResult(500, "upstream failure", null, "text/plain")))
+        .thenReturn(Mono.error(ReadTimeoutException.INSTANCE));
+
+    try (LogCapture capture = new LogCapture()) {
+      webTestClient
+          .post()
+          .uri("/mcp/mcp-code")
+          .header(TraceConstant.TRACE_ID_HEADER, "t-java-12")
+          .header(TraceConstant.TRACE_STEP_HEADER, "3")
+          .header(McpProtocolConstant.HEADER, McpProtocolConstant.VERSION)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue("{}")
+          .exchange()
+          .expectStatus()
+          .isEqualTo(502)
+          .expectBody()
+          .jsonPath("$.traceId")
+          .isEqualTo("t-java-12");
+
+      webTestClient
+          .post()
+          .uri("/mcp/mcp-code")
+          .header(TraceConstant.TRACE_ID_HEADER, "t-java-12")
+          .header(TraceConstant.TRACE_STEP_HEADER, "3")
+          .header(McpProtocolConstant.HEADER, McpProtocolConstant.VERSION)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue("{}")
+          .exchange()
+          .expectStatus()
+          .isEqualTo(504)
+          .expectBody()
+          .jsonPath("$.traceId")
+          .isEqualTo("t-java-12");
+
+      ObjectMapper mapper = JsonMapper.builder().build();
+      List<Map<String, Object>> errorLogs = new ArrayList<>();
+      for (String line : capture.lines()) {
+        Map<String, Object> parsed = mapper.readValue(line.strip(), Map.class);
+        Object message = parsed.get("message");
+        if ("ERROR".equals(parsed.get("level"))
+            && !(message instanceof String text && text.startsWith("request completed "))) {
+          errorLogs.add(parsed);
+        }
+      }
+      Assertions.assertTrue(errorLogs.size() >= 2, "expected at least two error logs");
+      for (Map<String, Object> log : errorLogs) {
+        Assertions.assertEquals("t-java-12", log.get("traceId"));
+        Assertions.assertEquals(3, log.get("step"));
+        Assertions.assertNotNull(log.get("error"));
+      }
+    }
   }
 }

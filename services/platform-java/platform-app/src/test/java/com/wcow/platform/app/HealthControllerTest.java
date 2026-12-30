@@ -32,6 +32,8 @@ class HealthControllerTest {
     mockMvc
         .perform(MockMvcRequestBuilders.get("/api/v1/health"))
         .andExpect(MockMvcResultMatchers.status().isOk())
+        .andExpect(MockMvcResultMatchers.header().exists("X-Trace-Id"))
+        .andExpect(MockMvcResultMatchers.header().string("X-Trace-Step", "1"))
         .andExpect(
             MockMvcResultMatchers.content()
                 .json("{\"status\":\"ok\",\"service\":\"platform-app\"}"));

@@ -7,7 +7,6 @@ import io.netty.handler.timeout.ReadTimeoutException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.TimeoutException;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -40,9 +39,10 @@ public class McpErrorNormalizer {
    *
    * @param service 上游服务名称，写入错误详情
    * @param body 上游返回的原始响应体
+   * @param traceId 当前请求追踪标识
    * @return 归一化后的响应体；无法解析或不满足条件时返回原始 body
    */
-  public String normalizeToolResult(String service, String body) {
+  public String normalizeToolResult(String service, String body, String traceId) {
     Map<String, Object> root = parseObject(body);
     // 响应体不是合法 JSON 对象时直接透传
     if (root == null) {
@@ -77,7 +77,8 @@ public class McpErrorNormalizer {
       // 用 UPSTREAM_ERROR 结构的 JSON 文本替换原始错误文本
       mutableFirst.put(
           "text",
-          objectMapper.writeValueAsString(toErrorMap(upstreamError(service, "上游工具返回错误", null))));
+          objectMapper.writeValueAsString(
+              toErrorMap(upstreamError(service, "上游工具返回错误", null, traceId))));
       return objectMapper.writeValueAsString(root);
     } catch (Exception exception) {
       // 序列化失败时兜底返回原始响应体
@@ -92,9 +93,10 @@ public class McpErrorNormalizer {
    *
    * @param service 上游服务名称，写入错误详情
    * @param body 上游返回的原始响应体
+   * @param traceId 当前请求追踪标识
    * @return 归一化后的响应体；非 JSON 对象或缺少 error 时返回原始 body
    */
-  public String normalizeJsonRpcError(String service, String body) {
+  public String normalizeJsonRpcError(String service, String body, String traceId) {
     Map<String, Object> root = parseObject(body);
     // 响应体不是合法 JSON 对象时直接透传
     if (root == null) {
@@ -125,7 +127,7 @@ public class McpErrorNormalizer {
         new ErrorDto(
             code.getCode(),
             message,
-            UUID.randomUUID().toString(),
+            traceId,
             code.isRetryable(),
             Map.of("service", service, "rpcCode", rpcCode));
     try {
@@ -144,30 +146,27 @@ public class McpErrorNormalizer {
    *
    * @param service 上游服务名称，写入错误详情
    * @param error 捕获到的异常
+   * @param traceId 当前请求追踪标识
    * @return 平台业务异常保留原错误码；超时异常映射为 TIMEOUT；其余映射为 UPSTREAM_ERROR
    */
-  public ErrorDto fromException(String service, Throwable error) {
+  public ErrorDto fromException(String service, Throwable error, String traceId) {
     // 平台业务异常直接沿用其错误码、消息与详情
     if (error instanceof PlatformException platformException) {
       ErrorCode code = platformException.getCode();
       return new ErrorDto(
           code.getCode(),
           platformException.getMessage(),
-          UUID.randomUUID().toString(),
+          traceId,
           code.isRetryable(),
           platformException.getDetails());
     }
     // 超时类异常统一映射为可重试的 TIMEOUT
     if (isTimeout(error)) {
       return new ErrorDto(
-          ErrorCode.TIMEOUT.getCode(),
-          "上游请求超时",
-          UUID.randomUUID().toString(),
-          true,
-          Map.of("service", service));
+          ErrorCode.TIMEOUT.getCode(), "上游请求超时", traceId, true, Map.of("service", service));
     }
     // 其余异常统一映射为 UPSTREAM_ERROR
-    return upstreamError(service, "上游服务不可用", null);
+    return upstreamError(service, "上游服务不可用", null, traceId);
   }
 
   /**
@@ -176,10 +175,11 @@ public class McpErrorNormalizer {
    * @param service 上游服务名称
    * @param status 上游返回的 HTTP 状态码，写入详情 upstreamStatus
    * @param body 上游响应体，当前不解析
+   * @param traceId 当前请求追踪标识
    * @return UPSTREAM_ERROR 错误载体
    */
-  public ErrorDto fromUpstreamStatus(String service, int status, String body) {
-    return upstreamError(service, "上游服务返回错误: " + status, status);
+  public ErrorDto fromUpstreamStatus(String service, int status, String body, String traceId) {
+    return upstreamError(service, "上游服务返回错误: " + status, status, traceId);
   }
 
   /**
@@ -188,9 +188,11 @@ public class McpErrorNormalizer {
    * @param service 上游服务名称
    * @param message 错误消息
    * @param upstreamStatus 上游 HTTP 状态码，为 null 时不写入详情
+   * @param traceId 当前请求追踪标识
    * @return 带服务与可选状态码详情的错误载体
    */
-  private ErrorDto upstreamError(String service, String message, Integer upstreamStatus) {
+  public ErrorDto upstreamError(
+      String service, String message, Integer upstreamStatus, String traceId) {
     Map<String, Object> details = new LinkedHashMap<>();
     details.put("service", service);
     if (upstreamStatus != null) {
@@ -199,7 +201,7 @@ public class McpErrorNormalizer {
     return new ErrorDto(
         ErrorCode.UPSTREAM_ERROR.getCode(),
         message,
-        UUID.randomUUID().toString(),
+        traceId,
         ErrorCode.UPSTREAM_ERROR.isRetryable(),
         details);
   }

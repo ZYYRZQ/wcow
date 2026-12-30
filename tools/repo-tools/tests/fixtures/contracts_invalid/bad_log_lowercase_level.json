@@ -1,0 +1,6 @@
+{
+  "timestamp": "2026-12-30T10:00:00.000+08:00",
+  "level": "info",
+  "service": "web",
+  "message": "lowercase level"
+}

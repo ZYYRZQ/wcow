@@ -3,6 +3,8 @@ package com.wcow.platform.gateway.llm;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.ErrorDto;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.trace.TraceConstant;
+import com.wcow.platform.common.trace.TraceContextDto;
 import com.wcow.platform.gateway.contract.ToolCatalogGen;
 import com.wcow.platform.gateway.proxy.McpProtocolConstant;
 import java.util.LinkedHashMap;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.ObjectMapper;
 
@@ -45,12 +48,15 @@ public class LlmToolController {
    *
    * @param body 原始 JSON-RPC 请求体，可为空
    * @param protocolVersion 请求头 MCP-Protocol-Version，可为空
+   * @param exchange 当前请求响应交换对象
    * @return 响应实体；初始化与工具列表返回 200 JSON，通知返回 202，未知方法返回 JSON-RPC -32601 错误
    */
   @PostMapping("/mcp/llm")
   public Mono<ResponseEntity<String>> handle(
       @RequestBody(required = false) String body,
-      @RequestHeader(value = McpProtocolConstant.HEADER, required = false) String protocolVersion) {
+      @RequestHeader(value = McpProtocolConstant.HEADER, required = false) String protocolVersion,
+      ServerWebExchange exchange) {
+    TraceContextDto trace = resolveTrace(exchange);
     Map<String, Object> request = parseObject(body);
     // 请求体不是合法 JSON 对象时抛出参数非法异常
     if (request == null) {
@@ -77,11 +83,28 @@ public class LlmToolController {
       // 工具列表：仅暴露代码生成的 llm_chat 工具描述符
       case "tools/list" -> Mono.just(jsonResponse(id, Map.of("tools", List.of(descriptor()))));
       // 工具调用：当前未实现，固定返回 isError 为 true 的统一错误结构
-      case "tools/call" -> Mono.just(jsonResponse(id, toolErrorResult()));
+      case "tools/call" -> Mono.just(jsonResponse(id, toolErrorResult(trace.traceId())));
       // 其他方法：返回 JSON-RPC Method not found 错误
       default ->
-          Mono.just(jsonRpcError(id, -32601, "Method not found", ErrorCode.INVALID_ARGUMENT));
+          Mono.just(
+              jsonRpcError(
+                  id, -32601, "Method not found", ErrorCode.INVALID_ARGUMENT, trace.traceId()));
     };
+  }
+
+  /**
+   * 从 exchange 属性读取追踪上下文，缺失时生成兜底上下文。
+   *
+   * @param exchange 当前请求响应交换对象
+   * @return 追踪上下文
+   */
+  private TraceContextDto resolveTrace(ServerWebExchange exchange) {
+    TraceContextDto trace = exchange.getAttribute(TraceConstant.TRACE_CONTEXT_ATTRIBUTE);
+    if (trace != null) {
+      return trace;
+    }
+    return new TraceContextDto(
+        UUID.randomUUID().toString().replace("-", ""), TraceConstant.DEFAULT_STEP);
   }
 
   /**
@@ -135,14 +158,15 @@ public class LlmToolController {
   /**
    * 构造 tools/call 的未实现错误结果。
    *
+   * @param traceId 当前请求追踪标识
    * @return MCP 工具结果映射，content 首项为 NOT_IMPLEMENTED 错误 JSON 文本，isError 为 true
    */
-  private Map<String, Object> toolErrorResult() {
+  private Map<String, Object> toolErrorResult(String traceId) {
     ErrorDto dto =
         new ErrorDto(
             ErrorCode.NOT_IMPLEMENTED.getCode(),
             "llm_chat is not implemented",
-            UUID.randomUUID().toString(),
+            traceId,
             ErrorCode.NOT_IMPLEMENTED.isRetryable(),
             null);
     Map<String, Object> contentItem = new LinkedHashMap<>();
@@ -176,17 +200,13 @@ public class LlmToolController {
    * @param code JSON-RPC 错误码
    * @param message JSON-RPC 错误消息
    * @param errorCode 平台错误码，用于填充 error.data
+   * @param traceId 当前请求追踪标识
    * @return 200 JSON 响应实体
    */
   private ResponseEntity<String> jsonRpcError(
-      Object id, int code, String message, ErrorCode errorCode) {
+      Object id, int code, String message, ErrorCode errorCode, String traceId) {
     ErrorDto dto =
-        new ErrorDto(
-            errorCode.getCode(),
-            message,
-            UUID.randomUUID().toString(),
-            errorCode.isRetryable(),
-            null);
+        new ErrorDto(errorCode.getCode(), message, traceId, errorCode.isRetryable(), null);
     Map<String, Object> error = new LinkedHashMap<>();
     error.put("code", code);
     error.put("message", message);

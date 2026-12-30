@@ -4,14 +4,15 @@
 
 | 环境 | 用途 | 中间件端口 | 镜像来源 |
 | --- | --- | --- | --- |
-| dev | 本地开发调试 | 发布 postgres、redis、rabbitmq 端口 | 本地构建 |
+| dev | 本地开发调试 | 发布 postgres、redis、rabbitmq 与 openobserve 5080 端口 | 本地构建 |
 | test | Compose 冒烟与验收 | 不发布 | 本地构建，tag `:test` |
 | prod | 配置占位 | 不发布 | `ghcr.io/wcow/<service>:${WCOW_IMAGE_TAG}` |
 
 ## 2. Compose 启动
 
-- base：`infra/compose/docker-compose.yml`，项目名 `wcow`（容器名形如 `wcow-web-1`，test 环境由覆盖文件改为 `wcow-test`），10 个容器：`postgres`、`redis`、`rabbitmq`、`platform-app`、`platform-gateway`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`。
-- 网络：`wcow-edge`（web、platform-app、platform-gateway）与 `wcow-internal`（platform-app、platform-gateway、orchestrator、mcp-code、mcp-intel、mcp-sandbox、postgres、redis、rabbitmq）。
+- base：`infra/compose/docker-compose.yml`，项目名 `wcow`（容器名形如 `wcow-web-1`，test 环境由覆盖文件改为 `wcow-test`），12 个容器：`postgres`、`redis`、`rabbitmq`、`platform-app`、`platform-gateway`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`、`openobserve`、`vector`。
+- 网络：`wcow-edge`（web、platform-app、platform-gateway）与 `wcow-internal`（platform-app、platform-gateway、orchestrator、mcp-code、mcp-intel、mcp-sandbox、postgres、redis、rabbitmq、openobserve、vector）。
+- 7 个业务服务带 `wcow.service=<服务名>` 标签供 Vector 采集；全部 12 个服务统一 `TZ=Asia/Shanghai` 与 `json-file` 日志轮转（`max-size=10m`、`max-file=3`）。
 - 仅发布 `web:3000`、`platform-app:8080`、`platform-gateway:8081`；mcp 三服务无 `ports`。
 - 全部服务配置 healthcheck，`depends_on` 使用 `condition: service_healthy`。
 
@@ -33,9 +34,11 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 | `RABBITMQ_DEFAULT_USER` | RabbitMQ 用户 |
 | `RABBITMQ_DEFAULT_PASS` | RabbitMQ 密码 |
 | `WCOW_IMAGE_TAG` | 镜像标签，prod 使用 |
+| `WCOW_LOG_DIR` | 日志数据绑定目录，dev 为 `D:\project\wcow\logs`，test 为 `../../logs`，prod 为 `/var/log/wcow` |
 
 - 环境变量文件与 compose 同目录：`infra/compose/.env-dev`、`infra/compose/.env-test`、`infra/compose/.env-prod`，启动时通过 `--env-file` 指定。
 - `.env-dev`、`.env-test` 填写本地默认值；`.env-prod` 仅占位，真实密钥不得提交仓库；本地临时覆盖文件 `.env` / `.env.*` 不入库。
+- OpenObserve 账号密码放在 `infra/secrets/openobserve.env`（含 `ZO_ROOT_USER_EMAIL`、`ZO_ROOT_USER_PASSWORD` 两行），由 `openobserve` 与 `vector` 通过 `env_file` 读取，不写入 env 文件且不入库；CI 冒烟前用 `openssl rand -hex 16` 生成临时密码文件。
 
 ## 4. CI 任务与门禁
 
@@ -59,8 +62,35 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 
 ## 6. 日志输出
 
-- 所有服务日志输出 stdout，由容器运行时收集。
-- Java 使用 Spring Boot 默认日志；Go 使用 `log/slog`；Python 使用 uvicorn 与 FastMCP 默认输出；Rust 使用 `tracing` 或 `println!` 输出到 stdout。
+- 日志框架总体架构、各服务实现结构、Vector 与 OpenObserve 配置详见 [docs/logging-spec.md](logging-spec.md)。
+- 所有服务日志输出 stdout 单行 JSON，遵守 `contracts/common/log.schema.json`：字段 `timestamp`、`level`、`service`、`logger`、`message`，可选 `traceId`、`step`、`error`，不输出 `env`。
+- 时间戳在日志打印时刻生成，固定 `+08:00` 毫秒格式；宿主机与全部 12 个容器统一时区 `Asia/Shanghai`，宿主机开启 NTP（Linux `systemd-timesyncd`/`chrony`，Windows `w32time`）。
+- 链路追踪通过 `X-Trace-Id` 与 `X-Trace-Step` 请求头透传：入口生成或复用 traceId，非法 step 归一为 1，下游调用 step 加 1；响应头回写同值，错误响应 `ErrorDto.traceId` 与当前请求一致。
+- Java 统一使用 Log4j2 与自定义 JSON Layout，排除 Logback；Go 使用 `log/slog` 自定义 Handler；Python 使用统一 `JsonFormatter`；Rust 使用 `tracing-subscriber` 自定义 `JsonLogFormatter`；Web 通过 `node --import ./server-logger.mjs` 包装 `console` 输出。
+- Vector 0.64.0 从 Docker 日志按 `wcow.service` 标签采集 7 个业务服务日志，解析 JSON 并附加 `containerName`，非 JSON 行生成 `level=ERROR`、`parseError=true` 的 fallback 结构，写入 OpenObserve v1.3.0 的 `wcow-logs` stream（OpenObserve 实际 stream 名为 `wcow_logs`）。
+- 存储：服务日志不落文件；Docker 容器日志由 `json-file` 按 10MB×3 轮转（单容器 30MB，12 容器合计不超过 360MB）；Vector 磁盘缓冲 `${WCOW_LOG_DIR}/vector` 上限 256MB，写满 `drop_newest`；OpenObserve 数据绑定 `${WCOW_LOG_DIR}/openobserve`，预算 20GB，保留 7 天（`ZO_COMPACT_DATA_RETENTION_DAYS=7`）。
+- 压缩：OpenObserve 使用 Parquet 列式存储与 zstd 压缩（`ZO_COMPACT_PARQUET_COMPRESSION=zstd`），不自行实现哈夫曼编码，不生成 zip/tar 日志压缩包。
+- 查询：时间路线按 `timestamp` 升序浏览；业务路线按 `traceId` 过滤后 `ORDER BY "step" ASC, "timestamp" ASC`；OpenObserve 将字段名归一为小写，实际 SQL 使用 `traceid`。
+- 测试环境冒烟结束后删除 `logs/` 目录，避免测试日志残留；dev 日志保留在 `D:\project\wcow\logs`。
+
+### 6.1 日志级别使用规则
+
+级别判定按"对谁有什么行动价值"分级，不按代码位置、开发者主观感受或临时调试习惯选择。`log.schema.json` 仅允许 `DEBUG`、`INFO`、`WARN`、`ERROR` 四级，各服务阈值由环境变量 `WCOW_LOG_LEVEL` 控制，默认 `INFO`，服务启动时在 INFO 日志中输出当前生效级别。
+
+| 级别 | 定位 | 必须使用的场景 | 禁止使用的场景 |
+| --- | --- | --- | --- |
+| `DEBUG` | 仅开发与排障诊断，默认不输出 | 请求/响应报文摘要、状态机内部分支与迁移细节、缓存命中/未命中、重试的中间过程、校验逐项结果、外部调用原始参数（脱敏后） | 正常业务流程里程碑、启动/关闭、请求完成摘要、任何需要运维在生产直接看到的结论 |
+| `INFO` | 正常生命周期与关键业务里程碑，生产默认开启 | 服务启动、配置加载结果、监听地址与端口、关闭；请求处理完成摘要（method、path、status、duration）；任务与步骤开始/结束；状态流转关键节点；外部依赖调用成功摘要；后台任务调度与完成 | 循环/逐条明细、高频心跳与健康检查（成功时）、同一请求多阶段重复摘要、预期内可恢复异常 |
+| `WARN` | 可恢复、已降级或违反预期但仍继续，需要关注但不要求立即人工介入 | 重试后成功或达到重试上限、降级兜底生效、配置缺失使用默认值、客户端请求参数非法被拒绝（400/404/409/422/429 等预期内错误）、限流或超时后恢复、弃用能力被调用、非致命数据异常已跳过 | 需要人工立即介入的故障（应 ERROR）、只做中间诊断的过程细节（应 DEBUG）、已被上层统一处理并记录过的同一错误重复记录 |
+| `ERROR` | 失败且需要人工介入或触发告警 | 未捕获异常、依赖不可用导致处理失败、持久化失败、契约校验失败阻断启动、后台任务非预期终止、数据一致性破坏 | 预期内客户端错误、已通过重试/降级恢复的错误、仅在 DEBUG 才需要看到的内部细节、无 `error` 对象的空泛错误信息 |
+
+- 单次请求内同类错误只在最外层边界（全局异常处理、任务/消息处理外层）记录一次 ERROR，并带 `error` 对象（`type`、`message`，`stack` 可选）与 `traceId`；内层只透传或降为 DEBUG，不得捕获后又抛出让每层重复记录。
+- 预期内异常响应（4xx 与业务校验失败）记 WARN，不记 ERROR；5xx 与内部故障记 ERROR。禁止以 ERROR 级别记录已恢复的错误。
+- 不允许静默吞错：被捕获后不再抛出的非预期异常必须至少记 WARN；影响结果或需人工处理的必须记 ERROR。
+- 日志内容按级别惰性构造：DEBUG 级的大对象序列化、字符串拼接必须先判断级别或使用参数化占位，避免关闭 DEBUG 时仍产生序列化开销。
+- 同一事件只输出一条日志、只属于一个级别，禁止为"保留明细"在多级别重复输出。
+- 任何级别都禁止输出密钥、token、cookie、`Authorization`、密码、连接串凭据及未经脱敏的个人敏感信息，DEBUG 也不例外。
+- 日志级别不得硬编码在业务分支中切换（如 `if env==prod` 才打印 INFO），统一由 `WCOW_LOG_LEVEL` 阈值过滤。
 
 ## 7. CI 监测与本地密钥
 

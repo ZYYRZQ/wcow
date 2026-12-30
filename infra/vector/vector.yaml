@@ -1,0 +1,68 @@
+# Vector 采集配置：从 Docker 容器日志采集 7 个业务服务日志并转发到 OpenObserve
+api:
+  enabled: true
+  address: "0.0.0.0:8686"
+
+sources:
+  # 仅采集带有 wcow.service 标签的容器日志
+  docker_logs:
+    type: docker_logs
+    include_labels:
+      - wcow.service
+
+transforms:
+  # 解析业务服务 JSON 日志，非 JSON 行生成标准 fallback 结构
+  parse_wcow_logs:
+    type: remap
+    inputs:
+      - docker_logs
+    source: |
+      allowed = ["platform-app", "platform-gateway", "orchestrator", "mcp-code", "mcp-intel", "mcp-sandbox", "web"]
+      service = to_string(.label."wcow.service") ?? ""
+      if !includes(allowed, service) {
+        abort
+      }
+      container_name = to_string(.container_name) ?? ""
+      raw_message = to_string(.message) ?? ""
+      event_time = .timestamp
+      parsed, err = parse_json(raw_message)
+      if err == null && is_object(parsed) {
+        . = parsed
+        .service = service
+        if container_name != "" {
+          .containerName = container_name
+        }
+      } else {
+        ts = format_timestamp!(event_time, "%Y-%m-%dT%H:%M:%S%.3f%:z", "Asia/Shanghai")
+        . = {
+          "timestamp": ts,
+          "level": "ERROR",
+          "service": service,
+          "message": raw_message,
+          "parseError": true
+        }
+        if container_name != "" {
+          .containerName = container_name
+        }
+      }
+
+sinks:
+  # 通过 HTTP JSON 接口写入 OpenObserve 的 wcow-logs stream
+  openobserve_logs:
+    type: http
+    inputs:
+      - parse_wcow_logs
+    uri: "http://openobserve:5080/api/default/wcow-logs/_multi"
+    method: post
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    auth:
+      strategy: basic
+      user: "${ZO_ROOT_USER_EMAIL}"
+      password: "${ZO_ROOT_USER_PASSWORD}"
+    buffer:
+      type: disk
+      max_size: 268435488
+      when_full: drop_newest

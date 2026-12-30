@@ -4,7 +4,7 @@
 
 | 目录 | 文件 | 作用 |
 | --- | --- | --- |
-| `contracts/common` | `error.schema.json` | 统一错误结构，MCP 与 HTTP 共用 |
+| `contracts/common` | `error.schema.json`、`log.schema.json` | 统一错误结构（MCP 与 HTTP 共用）、统一 JSON 日志结构 |
 | `contracts/mcp` | `tool.schema.json`、`tools/*.json` | 工具描述符元 schema 与 12 个工具描述符 |
 | `contracts/events` | `event-envelope.schema.json`、`payloads/*.schema.json`、`asyncapi.yaml` | 事件信封、六类载荷、AsyncAPI 3.0.0 |
 | `contracts/http` | `openapi.yaml` | OpenAPI 3.1.0，REST 接口唯一事实来源 |
@@ -14,6 +14,7 @@
 - 工具描述符、事件信封均含 `schemaVersion`，当前基线 `1.0.0`。
 - 冻结后任何字段变更必须递增 `schemaVersion`：兼容新增升次版本，破坏性变更升主版本。
 - 变更顺序：改 `contracts/` → 执行 `wcow-tools generate-stubs` → 提交生成文件 → 各服务契约测试同步 → `generate-stubs --check` 与 `check-contracts` 通过。
+- 日志 schema 变更流程：修改 `contracts/common/log.schema.json` 后同步更新 `contracts/common/examples/logs.json`，样例必须覆盖 7 个服务、带 trace、无 trace、error 对象与附加字段场景；7 个服务日志实现与 Vector fallback 字段保持一致。
 - `generate-stubs --check` 与 `check-contracts` 均为 CI 门禁，任一失败不得合并。
 
 ## 3. 错误码表
@@ -78,7 +79,7 @@
 
 ## 7. 契约测试要求
 
-- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、OpenAPI（含 RESTful 规则）、AsyncAPI。
+- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则）、AsyncAPI。
 - 各服务契约测试读取 `WCOW_CONTRACTS_DIR`（缺省相对路径 `../../../contracts` 或 `../../contracts`），与生成清单做深度比较。
 - 服务 stub 必须返回统一 `ErrorDto` 文本，`code=NOT_IMPLEMENTED`。
 

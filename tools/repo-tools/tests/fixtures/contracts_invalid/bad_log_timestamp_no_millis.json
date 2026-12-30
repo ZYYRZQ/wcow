@@ -1,0 +1,6 @@
+{
+  "timestamp": "2026-12-30T10:00:00+08:00",
+  "level": "INFO",
+  "service": "web",
+  "message": "timestamp without millis"
+}

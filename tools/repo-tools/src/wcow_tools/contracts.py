@@ -1,7 +1,7 @@
 """契约校验模块。
 
 负责读取 ``contracts`` 目录下的 MCP 工具契约、错误示例、事件示例、
-AsyncAPI 与 OpenAPI 文档，并按仓库规范进行结构与语义校验。
+日志示例、AsyncAPI 与 OpenAPI 文档，并按仓库规范进行结构与语义校验。
 校验失败时返回错误消息列表，由 CLI 汇总输出。
 """
 
@@ -37,6 +37,32 @@ PAYLOAD_SCHEMAS = {
 
 # 允许在工具契约中声明的服务名
 SERVICES = ("mcp-code", "mcp-intel", "mcp-sandbox", "gateway")
+
+# 统一日志契约允许的 service 枚举值
+LOG_SERVICES = (
+    "platform-app",
+    "platform-gateway",
+    "orchestrator",
+    "mcp-code",
+    "mcp-intel",
+    "mcp-sandbox",
+    "web",
+)
+
+# 统一日志契约允许的 level 枚举值
+LOG_LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
+
+# 日志对象的标准字段集合，其余键视为服务附加业务字段
+LOG_STANDARD_FIELDS = {
+    "timestamp",
+    "level",
+    "service",
+    "traceId",
+    "step",
+    "logger",
+    "message",
+    "error",
+}
 
 # 错误码到 (HTTP 状态码, 是否可重试) 的映射
 ERROR_CODES: dict[str, tuple[int, bool]] = {
@@ -421,6 +447,58 @@ def _check_events(contracts_dir: Path) -> list[str]:
     return errors
 
 
+def _check_logs(contracts_dir: Path) -> list[str]:
+    """校验统一 JSON 日志 schema 与样例覆盖范围。
+
+    参数：
+        contracts_dir: 契约根目录。
+    返回：
+        日志 schema 加载、样例校验与覆盖场景缺失产生的错误列表。
+    """
+    errors: list[str] = []
+    schema_path = contracts_dir / "common" / "log.schema.json"
+    schema_rel = schema_path.relative_to(contracts_dir).as_posix()
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        validator = Draft202012Validator(schema)
+    except Exception as exc:  # noqa: BLE001
+        return [f"{schema_rel}: invalid schema: {exc}"]
+    examples_path = contracts_dir / "common" / "examples" / "logs.json"
+    rel = examples_path.relative_to(contracts_dir).as_posix()
+    try:
+        samples = json.loads(examples_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"{rel}: invalid json: {exc}"]
+    if not isinstance(samples, list):
+        return [f"{rel}: must be an array"]
+    for index, sample in enumerate(samples):
+        errors.extend(_errors_from_validator(validator, sample, f"{rel}[{index}]"))
+    valid_samples = [sample for sample in samples if isinstance(sample, dict)]
+    covered_services = {sample.get("service") for sample in valid_samples}
+    missing_services = [service for service in LOG_SERVICES if service not in covered_services]
+    if missing_services:
+        errors.append(f"{rel}: missing services {', '.join(missing_services)}")
+    # 样例必须覆盖带 trace、无 trace、带 error 对象与带附加字段四类场景
+    has_trace = any(
+        isinstance(sample.get("traceId"), str) and isinstance(sample.get("step"), int)
+        for sample in valid_samples
+    )
+    has_no_trace = any("traceId" not in sample and "step" not in sample for sample in valid_samples)
+    has_error = any(isinstance(sample.get("error"), dict) for sample in valid_samples)
+    has_extra = any(
+        any(key not in LOG_STANDARD_FIELDS for key in sample) for sample in valid_samples
+    )
+    if not has_trace:
+        errors.append(f"{rel}: missing trace sample")
+    if not has_no_trace:
+        errors.append(f"{rel}: missing no-trace sample")
+    if not has_error:
+        errors.append(f"{rel}: missing error sample")
+    if not has_extra:
+        errors.append(f"{rel}: missing additional field sample")
+    return errors
+
+
 def _check_asyncapi(contracts_dir: Path) -> list[str]:
     """校验 AsyncAPI 文档的版本与事件流频道定义。
 
@@ -528,13 +606,14 @@ def check_contracts(contracts_dir: Path) -> list[str]:
     参数：
         contracts_dir: 契约根目录。
     返回：
-        汇总工具、错误、事件、AsyncAPI、OpenAPI 五类校验后的全部错误消息。
+        汇总工具、错误、事件、日志、AsyncAPI、OpenAPI 六类校验后的全部错误消息。
     """
     contracts_dir = Path(contracts_dir)
     errors: list[str] = []
     errors.extend(_check_tools(contracts_dir))
     errors.extend(_check_errors(contracts_dir))
     errors.extend(_check_events(contracts_dir))
+    errors.extend(_check_logs(contracts_dir))
     errors.extend(_check_asyncapi(contracts_dir))
     errors.extend(_check_openapi(contracts_dir))
     return errors

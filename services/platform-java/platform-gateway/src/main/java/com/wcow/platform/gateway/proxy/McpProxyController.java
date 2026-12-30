@@ -3,9 +3,15 @@ package com.wcow.platform.gateway.proxy;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.ErrorDto;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.trace.TraceConstant;
+import com.wcow.platform.common.trace.TraceContextDto;
 import com.wcow.platform.gateway.config.UpstreamProperties;
 import com.wcow.platform.gateway.error.McpErrorNormalizer;
+import com.wcow.platform.gateway.logging.TraceContextLog;
 import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.ObjectMapper;
 
@@ -25,6 +32,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 @RestController
 public class McpProxyController {
+
+  private static final Logger log = LoggerFactory.getLogger(McpProxyController.class);
 
   /** 上游转发客户端。 */
   private final McpProxyClient client;
@@ -65,6 +74,7 @@ public class McpProxyController {
    * @param sessionId 请求头 Mcp-Session-Id，可为空
    * @param accept 请求头 Accept，缺失时默认为 application/json 与 text/event-stream
    * @param protocolVersion 请求头 MCP-Protocol-Version，可为空
+   * @param exchange 当前请求响应交换对象
    * @return 代理响应实体；服务未配置或转发失败时返回统一错误结构
    */
   @PostMapping("/mcp/{service}")
@@ -77,7 +87,9 @@ public class McpProxyController {
               required = false,
               defaultValue = "application/json, text/event-stream")
           String accept,
-      @RequestHeader(value = McpProtocolConstant.HEADER, required = false) String protocolVersion) {
+      @RequestHeader(value = McpProtocolConstant.HEADER, required = false) String protocolVersion,
+      ServerWebExchange exchange) {
+    TraceContextDto trace = resolveTrace(exchange);
     // 仅允许转发配置中存在的服务，避免任意 URL 访问
     if (!properties.upstreams().containsKey(service)) {
       return Mono.error(new PlatformException(ErrorCode.NOT_FOUND, "未知 MCP 服务: " + service));
@@ -86,10 +98,25 @@ public class McpProxyController {
     // 校验请求使用的 MCP 协议版本，不匹配时直接拒绝且不调用上游
     validateProtocolVersion(payload, protocolVersion);
     return client
-        .forward(service, payload, sessionId, accept, protocolVersion)
-        .map(result -> toResponse(service, result))
+        .forward(service, payload, sessionId, accept, protocolVersion, trace)
+        .map(result -> toResponse(service, result, trace))
         // 转发过程中的异常统一转换为错误响应
-        .onErrorResume(error -> toErrorResponse(service, error));
+        .onErrorResume(error -> toErrorResponse(service, error, trace));
+  }
+
+  /**
+   * 从 exchange 属性读取追踪上下文，缺失时生成兜底上下文。
+   *
+   * @param exchange 当前请求响应交换对象
+   * @return 追踪上下文
+   */
+  private TraceContextDto resolveTrace(ServerWebExchange exchange) {
+    TraceContextDto trace = exchange.getAttribute(TraceConstant.TRACE_CONTEXT_ATTRIBUTE);
+    if (trace != null) {
+      return trace;
+    }
+    return new TraceContextDto(
+        UUID.randomUUID().toString().replace("-", ""), TraceConstant.DEFAULT_STEP);
   }
 
   /**
@@ -97,10 +124,13 @@ public class McpProxyController {
    *
    * @param service 上游服务名
    * @param error 转发过程中的异常
+   * @param trace 当前请求追踪上下文
    * @return 包含统一错误载体的响应实体
    */
-  private Mono<ResponseEntity<String>> toErrorResponse(String service, Throwable error) {
-    ErrorDto dto = normalizer.fromException(service, error);
+  private Mono<ResponseEntity<String>> toErrorResponse(
+      String service, Throwable error, TraceContextDto trace) {
+    ErrorDto dto = normalizer.fromException(service, error, trace.traceId());
+    TraceContextLog.error(log, trace, "MCP proxy error service=" + service, error);
     return Mono.just(
         ResponseEntity.status(statusOf(dto))
             .contentType(MediaType.APPLICATION_JSON)
@@ -164,9 +194,11 @@ public class McpProxyController {
    *
    * @param service 上游服务名
    * @param result 上游响应包装结果
+   * @param trace 当前请求追踪上下文
    * @return 网关响应实体，包含透传的会话头与归一化后的响应体
    */
-  private ResponseEntity<String> toResponse(String service, ProxyResult result) {
+  private ResponseEntity<String> toResponse(
+      String service, ProxyResult result, TraceContextDto trace) {
     HttpHeaders headers = new HttpHeaders();
     // 上游返回新会话标识时回传给客户端
     if (StringUtils.hasText(result.sessionId())) {
@@ -178,7 +210,13 @@ public class McpProxyController {
             : MediaType.APPLICATION_JSON_VALUE;
     // 上游状态码 >= 400 时统一映射为 UPSTREAM_ERROR 错误响应
     if (result.status() >= 400) {
-      ErrorDto dto = normalizer.fromUpstreamStatus(service, result.status(), result.body());
+      ErrorDto dto =
+          normalizer.fromUpstreamStatus(service, result.status(), result.body(), trace.traceId());
+      TraceContextLog.error(
+          log,
+          trace,
+          "upstream error service=" + service + " status=" + result.status(),
+          new IllegalStateException("upstream status " + result.status()));
       headers.setContentType(MediaType.APPLICATION_JSON);
       return ResponseEntity.status(ErrorCode.UPSTREAM_ERROR.getHttpStatus())
           .headers(headers)
@@ -190,14 +228,18 @@ public class McpProxyController {
       headers.setContentType(MediaType.APPLICATION_JSON);
       String normalized =
           normalizer.normalizeJsonRpcError(
-              service, normalizer.normalizeToolResult(service, payload));
+              service,
+              normalizer.normalizeToolResult(service, payload, trace.traceId()),
+              trace.traceId());
       return ResponseEntity.status(result.status()).headers(headers).body(normalized);
     }
     // 普通 JSON 响应直接归一化后返回
     headers.setContentType(MediaType.APPLICATION_JSON);
     String normalized =
         normalizer.normalizeJsonRpcError(
-            service, normalizer.normalizeToolResult(service, result.body()));
+            service,
+            normalizer.normalizeToolResult(service, result.body(), trace.traceId()),
+            trace.traceId());
     return ResponseEntity.status(result.status()).headers(headers).body(normalized);
   }
 

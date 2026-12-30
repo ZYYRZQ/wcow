@@ -93,6 +93,7 @@ impl ServerHandler for SandboxServer {
 
 /// 健康检查处理函数，固定返回 {"status":"ok","service":"mcp-sandbox"}。
 async fn healthz() -> Json<Value> {
+    tracing::info!("healthz requested");
     Json(json!({"status": "ok", "service": "mcp-sandbox"}))
 }
 
@@ -111,11 +112,186 @@ pub fn router() -> Router {
     Router::new()
         .route_service("/mcp", service)
         .route("/healthz", get(healthz))
+        .layer(axum::middleware::from_fn(crate::logging::trace_middleware))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::{self, Write};
+    use std::net::SocketAddr;
+    use std::sync::{Arc, Mutex};
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tracing_subscriber::fmt::MakeWriter;
+
     use super::*;
+
+    /// 测试用共享缓冲写入器。
+    #[derive(Clone)]
+    struct BufferWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for BufferWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("lock buffer").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> MakeWriter<'a> for BufferWriter {
+        type Writer = BufferWriter;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    /// 通过原始 TCP 发送 HTTP 请求并返回完整响应文本。
+    async fn send_raw(addr: SocketAddr, request: &str) -> String {
+        let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .expect("write request");
+        let mut buffer = Vec::new();
+        stream
+            .read_to_end(&mut buffer)
+            .await
+            .expect("read response");
+        String::from_utf8(buffer).expect("utf8 response")
+    }
+
+    /// 从原始 HTTP 响应中读取响应头字段值。
+    fn header_value(response: &str, name: &str) -> Option<String> {
+        let (head, _) = response.split_once("\r\n\r\n")?;
+        for line in head.lines().skip(1) {
+            if let Some((key, value)) = line.split_once(':')
+                && key.trim().eq_ignore_ascii_case(name)
+            {
+                return Some(value.trim().to_string());
+            }
+        }
+        None
+    }
+
+    /// 提取响应体部分。
+    fn response_body(response: &str) -> &str {
+        response
+            .split_once("\r\n\r\n")
+            .map(|(_, body)| body)
+            .unwrap_or("")
+    }
+
+    /// 解析捕获的 JSON 日志行。
+    fn parse_logs(buffer: &Arc<Mutex<Vec<u8>>>) -> Vec<Value> {
+        let bytes = buffer.lock().expect("lock buffer").clone();
+        let text = String::from_utf8(bytes).expect("utf8 logs");
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str::<Value>(line).expect("valid json log"))
+            .collect()
+    }
+
+    /// 安装测试日志订阅器并返回守卫与日志缓冲。
+    fn install_subscriber() -> (tracing::subscriber::DefaultGuard, Arc<Mutex<Vec<u8>>>) {
+        let buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(BufferWriter(buffer.clone()))
+            .with_max_level(tracing::Level::TRACE)
+            .event_format(crate::logging::JsonLogFormatter::new("mcp-sandbox"))
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        (guard, buffer)
+    }
+
+    /// R-04：合法追踪头下处理器日志与访问日志携带相同 traceId 与数字 step。
+    #[tokio::test]
+    async fn r_04_trace_headers_and_logs() {
+        let (_guard, buffer) = install_subscriber();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("local addr");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router()).await.expect("serve");
+        });
+        let response = send_raw(
+            addr,
+            "GET /healthz HTTP/1.1\r\nHost: localhost\r\nX-Trace-Id: t-rs-4\r\nX-Trace-Step: 2\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        server.abort();
+        assert!(response.starts_with("HTTP/1.1 200"));
+        assert_eq!(
+            header_value(&response, "x-trace-id").as_deref(),
+            Some("t-rs-4")
+        );
+        assert_eq!(
+            header_value(&response, "x-trace-step").as_deref(),
+            Some("2")
+        );
+        assert!(response_body(&response).contains("mcp-sandbox"));
+        let logs = parse_logs(&buffer);
+        let handler = logs
+            .iter()
+            .find(|entry| entry["message"] == "healthz requested")
+            .expect("handler log");
+        let access = logs
+            .iter()
+            .find(|entry| entry["message"] == "request completed")
+            .expect("access log");
+        for entry in [handler, access] {
+            assert_eq!(entry["traceId"], "t-rs-4");
+            assert_eq!(entry["step"], 2);
+            assert_eq!(entry["service"], "mcp-sandbox");
+            assert!(entry.get("env").is_none());
+        }
+        assert_eq!(access["level"], "INFO");
+        assert_eq!(access["status"], 200);
+        assert!(access["durationMs"].as_u64().is_some());
+    }
+
+    /// R-05：非法步骤归一为 1，404 响应携带追踪头且访问日志级别为 WARN。
+    #[tokio::test]
+    async fn r_05_invalid_step_and_not_found() {
+        let (_guard, buffer) = install_subscriber();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("local addr");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router()).await.expect("serve");
+        });
+        let health = send_raw(
+            addr,
+            "GET /healthz HTTP/1.1\r\nHost: localhost\r\nX-Trace-Id: t-rs-5\r\nX-Trace-Step: x\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(header_value(&health, "x-trace-step").as_deref(), Some("1"));
+        let missing = send_raw(
+            addr,
+            "GET /missing HTTP/1.1\r\nHost: localhost\r\nX-Trace-Id: t-rs-5\r\nX-Trace-Step: x\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        server.abort();
+        assert!(missing.starts_with("HTTP/1.1 404"));
+        assert_eq!(
+            header_value(&missing, "x-trace-id").as_deref(),
+            Some("t-rs-5")
+        );
+        assert_eq!(header_value(&missing, "x-trace-step").as_deref(), Some("1"));
+        let logs = parse_logs(&buffer);
+        let access = logs
+            .iter()
+            .find(|entry| entry["message"] == "request completed" && entry["status"] == 404)
+            .expect("404 access log");
+        assert_eq!(access["level"], "WARN");
+        assert_eq!(access["traceId"], "t-rs-5");
+        assert_eq!(access["step"], 1);
+    }
 
     /// 校验 tools/list 返回 run_test 与 get_coverage 两个工具。
     #[test]

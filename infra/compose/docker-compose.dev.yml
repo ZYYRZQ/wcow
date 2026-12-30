@@ -35,3 +35,7 @@ services:
   web:
     environment:
       WCOW_ENV: dev
+  # 仅暴露 OpenObserve Web 与查询端口，Vector 不映射端口
+  openobserve:
+    ports:
+      - "5080:5080"

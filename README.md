@@ -14,15 +14,15 @@
 
 ## 2. 技术栈
 
-| 领域 | 版本基线 |
-| --- | --- |
-| Java 平台 | Java 25 LTS + Spring Boot 4.0.11 + Gradle 9.9.2 Wrapper + Spotless |
-| 编排 / 算法 MCP | Python 3.13 + uv + FastAPI + FastMCP 2.x |
-| 代码检索 MCP | Go 1.25 + 官方 MCP Go SDK |
-| 沙箱 MCP | Rust 2024 edition + rmcp 3.17 + tokio + axum |
-| Web | Next.js 16 + React 19 + TypeScript + pnpm 10 + Node 24 |
-| 中间件 | pgvector/pgvector:pg18、redis:8-alpine、rabbitmq:4-management |
-| 测试 | JUnit 5 + ArchUnit、pytest、go test、cargo test、Vitest + Testing Library + ajv |
+| 领域            | 版本基线                                                                        |
+| --------------- | ------------------------------------------------------------------------------- |
+| Java 平台       | Java 25 LTS + Spring Boot 4.0.11 + Gradle 9.9.2 Wrapper + Spotless              |
+| 编排 / 算法 MCP | Python 3.13 + uv + FastAPI + FastMCP 2.x                                        |
+| 代码检索 MCP    | Go 1.25 + 官方 MCP Go SDK                                                       |
+| 沙箱 MCP        | Rust 2024 edition + rmcp 3.17 + tokio + axum                                    |
+| Web             | Next.js 16 + React 19 + TypeScript + pnpm 10 + Node 24                          |
+| 中间件          | pgvector/pgvector:pg18、redis:8-alpine、rabbitmq:4-management                   |
+| 测试            | JUnit 5 + ArchUnit、pytest、go test、cargo test、Vitest + Testing Library + ajv |
 
 ## 3. 目录结构
 
@@ -76,10 +76,10 @@ platform-app :8080 ─→ web :3000
 
 环境变量文件与 compose 文件放在同一目录 `infra/compose/`，按环境区分：
 
-| 文件 | 环境 | 说明 |
-| --- | --- | --- |
-| `infra/compose/.env-dev` | dev | 已填本地默认值，启动时用 `--env-file` 加载 |
-| `infra/compose/.env-test` | test | 已填测试默认值，启动时用 `--env-file` 加载 |
+| 文件                      | 环境 | 说明                                                 |
+| ------------------------- | ---- | ---------------------------------------------------- |
+| `infra/compose/.env-dev`  | dev  | 已填本地默认值，启动时用 `--env-file` 加载           |
+| `infra/compose/.env-test` | test | 已填测试默认值，启动时用 `--env-file` 加载           |
 | `infra/compose/.env-prod` | prod | 生产占位，部署前逐项填写真实值，真实密钥不得提交仓库 |
 
 #### dev 环境（发布中间件端口，项目名 `wcow`，便于本地调试）
@@ -92,15 +92,15 @@ docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose
 
 访问地址：
 
-| 服务 | 地址 |
-| --- | --- |
-| Web | http://localhost:3000 |
+| 服务                  | 地址                                |
+| --------------------- | ----------------------------------- |
+| Web                   | http://localhost:3000               |
 | platform-app 健康检查 | http://localhost:8080/api/v1/health |
-| platform-gateway | http://localhost:8081/mcp/mcp-code |
-| RabbitMQ 管理台 | http://localhost:15672 |
-| PostgreSQL | localhost:5432 |
-| Redis | localhost:6379 |
-| RabbitMQ | localhost:5672 |
+| platform-gateway      | http://localhost:8081/mcp/mcp-code  |
+| RabbitMQ 管理台       | http://localhost:15672              |
+| PostgreSQL            | localhost:5432                      |
+| Redis                 | localhost:6379                      |
+| RabbitMQ              | localhost:5672                      |
 
 验证与停止（可选）：
 
@@ -248,17 +248,17 @@ pnpm --filter wcow-web build
 
 共 9 个 job：
 
-| job | 内容 |
-| --- | --- |
-| `contracts` | `uv sync --frozen`、repo-tools 测试、`check-contracts`、`generate-stubs --check` |
-| `hygiene` | `wcow-tools test-hygiene` |
-| `java` | Java 25 + Gradle 缓存，`spotlessCheck test --max-workers=1` |
-| `python` | orchestrator 与 mcp-intel 的 ruff、mypy、pytest |
-| `go` | gofmt 检查、golangci-lint、go test |
-| `rust` | cargo fmt --check、clippy `-D warnings`、cargo test |
-| `web` | pnpm lint、typecheck、test、build |
-| `compose-smoke` | Compose 启动等待健康、`smoke-compose`、`down -v` |
-| `images` | 仅 `main` 分支，构建并推送 `ghcr.io/wcow/<service>` 镜像，无部署步骤 |
+| job             | 内容                                                                             |
+| --------------- | -------------------------------------------------------------------------------- |
+| `contracts`     | `uv sync --frozen`、repo-tools 测试、`check-contracts`、`generate-stubs --check` |
+| `hygiene`       | `wcow-tools test-hygiene`                                                        |
+| `java`          | Java 25 + Gradle 缓存，`spotlessCheck test --max-workers=1`                      |
+| `python`        | orchestrator 与 mcp-intel 的 ruff、mypy、pytest                                  |
+| `go`            | gofmt 检查、golangci-lint、go test                                               |
+| `rust`          | cargo fmt --check、clippy `-D warnings`、cargo test                              |
+| `web`           | pnpm lint、typecheck、test、build                                                |
+| `compose-smoke` | Compose 启动等待健康、`smoke-compose`、`down -v`                                 |
+| `images`        | 仅 `main` 分支，构建并推送 `ghcr.io/wcow/<service>` 镜像，无部署步骤             |
 
 ### 6.2 本地模拟 CI 启动脚本
 

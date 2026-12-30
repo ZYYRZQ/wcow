@@ -1,0 +1,116 @@
+[
+  {
+    "timestamp": "2026-12-30T10:00:00.001+08:00",
+    "level": "INFO",
+    "service": "platform-app",
+    "logger": "com.wcow.platform.app.PlatformApplication",
+    "message": "Started PlatformApplication"
+  },
+  {
+    "timestamp": "2026-12-30T10:00:01.120+08:00",
+    "level": "INFO",
+    "service": "platform-app",
+    "logger": "com.wcow.platform.app.web.TraceIdFilter",
+    "message": "request completed method=GET path=/api/v1/health status=200 durationMs=12",
+    "traceId": "t-example-1",
+    "step": 4,
+    "method": "GET",
+    "path": "/api/v1/health",
+    "status": 200,
+    "durationMs": 12
+  },
+  {
+    "timestamp": "2026-12-30T10:00:02.250+08:00",
+    "level": "INFO",
+    "service": "platform-gateway",
+    "logger": "com.wcow.platform.gateway.web.TraceContextWebFilter",
+    "message": "request completed method=POST path=/mcp/mcp-code status=200 durationMs=35",
+    "traceId": "t-example-1",
+    "step": 1,
+    "method": "POST",
+    "path": "/mcp/mcp-code",
+    "status": 200,
+    "durationMs": 35
+  },
+  {
+    "timestamp": "2026-12-30T10:00:02.800+08:00",
+    "level": "ERROR",
+    "service": "platform-gateway",
+    "logger": "com.wcow.platform.gateway.web.GatewayExceptionHandler",
+    "message": "Unhandled gateway exception",
+    "traceId": "t-example-2",
+    "step": 2,
+    "error": {
+      "type": "java.lang.IllegalStateException",
+      "message": "boom",
+      "stack": "java.lang.IllegalStateException: boom\n\tat com.wcow.platform.gateway.Example.run(Example.java:1)"
+    }
+  },
+  {
+    "timestamp": "2026-12-30T10:00:03.010+08:00",
+    "level": "INFO",
+    "service": "orchestrator",
+    "logger": "wcow_orchestrator.app",
+    "message": "request completed method=GET path=/health status=200 durationMs=3",
+    "traceId": "t-example-3",
+    "step": 1,
+    "method": "GET",
+    "path": "/health",
+    "status": 200,
+    "durationMs": 3
+  },
+  {
+    "timestamp": "2026-12-30T10:00:03.400+08:00",
+    "level": "WARN",
+    "service": "mcp-code",
+    "logger": "wcow/mcp-code-go/internal/server",
+    "message": "request completed",
+    "traceId": "t-example-1",
+    "step": 2,
+    "method": "POST",
+    "path": "/mcp",
+    "status": 404,
+    "durationMs": 2
+  },
+  {
+    "timestamp": "2026-12-30T10:00:03.900+08:00",
+    "level": "ERROR",
+    "service": "mcp-intel",
+    "logger": "wcow_mcp_intel.middleware",
+    "message": "request failed",
+    "traceId": "t-example-4",
+    "step": 2,
+    "error": {
+      "type": "RuntimeError",
+      "message": "upstream failure",
+      "stack": "Traceback (most recent call last):\n  File \"app.py\", line 1, in handler\nRuntimeError: upstream failure"
+    }
+  },
+  {
+    "timestamp": "2026-12-30T10:00:04.100+08:00",
+    "level": "INFO",
+    "service": "mcp-sandbox",
+    "logger": "wcow_mcp_sandbox::logging",
+    "message": "request completed",
+    "traceId": "t-example-1",
+    "step": 2,
+    "method": "GET",
+    "path": "/healthz",
+    "status": 200,
+    "durationMs": 1
+  },
+  {
+    "timestamp": "2026-12-30T10:00:04.500+08:00",
+    "level": "INFO",
+    "service": "web",
+    "message": "web log",
+    "containerName": "wcow-web-1"
+  },
+  {
+    "timestamp": "2026-12-30T10:00:04.900+08:00",
+    "level": "ERROR",
+    "service": "web",
+    "message": "fallback line",
+    "parseError": true
+  }
+]

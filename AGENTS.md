@@ -10,6 +10,7 @@
 | 沙箱 MCP | Rust 2024 edition + rmcp + tokio |
 | Web | Next.js 16（App Router）+ React 19 + TypeScript + pnpm 10 + Node 24 LTS |
 | 中间件 | pgvector/pgvector:pg18、redis:8-alpine、rabbitmq:4-management |
+| 日志 | 统一 JSON 日志契约、Java Log4j2、Vector 0.64.0、OpenObserve v1.3.0 |
 | MCP 协议 | 统一版本 `2025-11-25`，入口校验 `MCP-Protocol-Version` |
 | 测试 | JUnit 5 + ArchUnit、pytest、go test、cargo test、Vitest + Testing Library + ajv |
 
@@ -28,7 +29,9 @@
 | 测试卫生规则 A1/A2/A3/HY1 与门禁 | [docs/test-maintenance-spec.md](docs/test-maintenance-spec.md) |
 | 真实环境接口验收与记录格式 | [docs/acceptance-spec.md](docs/acceptance-spec.md) |
 | HTTP 接口设计（RESTful、状态码、分页、错误、OpenAPI） | [docs/api-development-spec.md](docs/api-development-spec.md) |
-| 环境职责、Compose、env 变量、CI 任务与镜像推送 | [docs/engineering-spec.md](docs/engineering-spec.md) |
+| 环境职责、Compose、env 变量、日志级别使用规则、CI 任务与镜像推送 | [docs/engineering-spec.md](docs/engineering-spec.md) |
+| 日志框架总体架构、契约字段、追踪传播、各服务实现结构、Vector/OpenObserve 配置与查询 | [docs/logging-spec.md](docs/logging-spec.md) |
+| 模块文档、关键代码注释、变更前文档影响评估与文档代码一致性 | [docs/documentation-spec.md](docs/documentation-spec.md) |
 
 ## 3. 依赖引入规则
 

@@ -1711,6 +1711,7 @@ version = "0.1.0"
 source = { editable = "services/mcp-intel-python" }
 dependencies = [
     { name = "fastmcp" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -1722,7 +1723,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "fastmcp", specifier = ">=2,<3" }]
+requires-dist = [
+    { name = "fastmcp", specifier = ">=2,<3" },
+    { name = "uvicorn", specifier = ">=0.30" },
+]
 
 [package.metadata.requires-dev]
 dev = [

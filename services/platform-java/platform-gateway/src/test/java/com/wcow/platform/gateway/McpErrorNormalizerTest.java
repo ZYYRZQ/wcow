@@ -30,7 +30,7 @@ class McpErrorNormalizerTest {
         "{\"code\":\"NOT_IMPLEMENTED\",\"message\":\"read_file is not implemented\","
             + "\"traceId\":\"trace-1\",\"retryable\":false,\"details\":null}";
     String body = toolResult(unified);
-    String result = normalizer.normalizeToolResult("mcp-code", body);
+    String result = normalizer.normalizeToolResult("mcp-code", body, "t-java-13");
     Assertions.assertEquals(body, result);
   }
 
@@ -43,7 +43,7 @@ class McpErrorNormalizerTest {
   @SuppressWarnings("unchecked")
   void normalizeToolResultRewritesPlainTextError() throws Exception {
     String body = toolResult("boom");
-    String result = normalizer.normalizeToolResult("mcp-code", body);
+    String result = normalizer.normalizeToolResult("mcp-code", body, "t-java-13");
     Map<String, Object> root = objectMapper.readValue(result, Map.class);
     Map<String, Object> resultNode = (Map<String, Object>) root.get("result");
     List<Map<String, Object>> content = (List<Map<String, Object>>) resultNode.get("content");
@@ -51,7 +51,7 @@ class McpErrorNormalizerTest {
         objectMapper.readValue((String) content.get(0).get("text"), Map.class);
     Assertions.assertEquals("UPSTREAM_ERROR", error.get("code"));
     Assertions.assertEquals(true, error.get("retryable"));
-    Assertions.assertNotNull(error.get("traceId"));
+    Assertions.assertEquals("t-java-13", error.get("traceId"));
   }
 
   /**
@@ -64,29 +64,44 @@ class McpErrorNormalizerTest {
   void normalizeJsonRpcErrorMapsInvalidParams() throws Exception {
     String body =
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid params\"}}";
-    String result = normalizer.normalizeJsonRpcError("mcp-code", body);
+    String result = normalizer.normalizeJsonRpcError("mcp-code", body, "t-java-13");
     Map<String, Object> root = objectMapper.readValue(result, Map.class);
     Map<String, Object> error = (Map<String, Object>) root.get("error");
     Map<String, Object> data = (Map<String, Object>) error.get("data");
     Assertions.assertEquals("INVALID_ARGUMENT", data.get("code"));
     Assertions.assertEquals(false, data.get("retryable"));
+    Assertions.assertEquals("t-java-13", data.get("traceId"));
   }
 
   /** 验证读超时异常映射为可重试的 TIMEOUT 错误。 */
   @Test
   void fromExceptionMapsTimeout() {
-    ErrorDto dto = normalizer.fromException("mcp-code", ReadTimeoutException.INSTANCE);
+    ErrorDto dto = normalizer.fromException("mcp-code", ReadTimeoutException.INSTANCE, "t-java-13");
     Assertions.assertEquals("TIMEOUT", dto.code());
     Assertions.assertEquals(true, dto.retryable());
-    Assertions.assertNotNull(dto.traceId());
+    Assertions.assertEquals("t-java-13", dto.traceId());
   }
 
   /** 验证上游 HTTP 错误状态码映射为可重试的 UPSTREAM_ERROR 错误。 */
   @Test
   void fromUpstreamStatusMapsUpstreamError() {
-    ErrorDto dto = normalizer.fromUpstreamStatus("mcp-code", 503, "bad gateway");
+    ErrorDto dto = normalizer.fromUpstreamStatus("mcp-code", 503, "bad gateway", "t-java-13");
     Assertions.assertEquals("UPSTREAM_ERROR", dto.code());
     Assertions.assertEquals(true, dto.retryable());
+    Assertions.assertEquals("t-java-13", dto.traceId());
+  }
+
+  /** 验证四个归一化方法均使用传入 traceId 而非随机 UUID。 */
+  @Test
+  void allMethodsReuseProvidedTraceId() {
+    String traceId = "t-java-13";
+    ErrorDto fromException =
+        normalizer.fromException("mcp-code", new IllegalStateException("boom"), traceId);
+    ErrorDto fromUpstream = normalizer.fromUpstreamStatus("mcp-code", 500, "bad", traceId);
+    ErrorDto upstream = normalizer.upstreamError("mcp-code", "bad", 500, traceId);
+    Assertions.assertEquals(traceId, fromException.traceId());
+    Assertions.assertEquals(traceId, fromUpstream.traceId());
+    Assertions.assertEquals(traceId, upstream.traceId());
   }
 
   /**

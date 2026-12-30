@@ -3,6 +3,8 @@ package com.wcow.platform.app.web;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.ErrorDto;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.trace.TraceConstant;
+import com.wcow.platform.common.trace.TraceContextDto;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -98,17 +100,17 @@ public class GlobalExceptionHandler {
   }
 
   /**
-   * 从请求属性中提取 traceId；若过滤器未写入或为空则生成新的 UUID。
+   * 从请求属性中提取 traceId；若过滤器未写入或为空则生成新的无连字符 UUID。
    *
    * @param request 当前 HTTP 请求
    * @return 非空 traceId 字符串
    */
   private String traceId(HttpServletRequest request) {
-    Object value = request.getAttribute(TraceIdFilter.TRACE_ID_ATTRIBUTE);
-    // 仅当请求属性为有效字符串时复用，否则兜底生成 UUID
-    if (value instanceof String traceId && StringUtils.hasText(traceId)) {
-      return traceId;
+    Object value = request.getAttribute(TraceConstant.TRACE_CONTEXT_ATTRIBUTE);
+    // 优先读取过滤器写入的追踪上下文，缺失时兜底生成无连字符 UUID
+    if (value instanceof TraceContextDto trace && StringUtils.hasText(trace.traceId())) {
+      return trace.traceId();
     }
-    return UUID.randomUUID().toString();
+    return UUID.randomUUID().toString().replace("-", "");
   }
 }

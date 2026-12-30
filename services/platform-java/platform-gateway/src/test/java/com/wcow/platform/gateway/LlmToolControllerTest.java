@@ -1,9 +1,11 @@
 package com.wcow.platform.gateway;
 
+import com.wcow.platform.common.trace.TraceConstant;
 import com.wcow.platform.gateway.contract.ToolCatalogGen;
 import com.wcow.platform.gateway.llm.LlmToolController;
 import com.wcow.platform.gateway.proxy.McpProtocolConstant;
 import com.wcow.platform.gateway.web.GatewayExceptionHandler;
+import com.wcow.platform.gateway.web.TraceContextWebFilter;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Assertions;
@@ -34,6 +36,7 @@ class LlmToolControllerTest {
     webTestClient =
         WebTestClient.bindToController(new LlmToolController(objectMapper))
             .controllerAdvice(new GatewayExceptionHandler())
+            .webFilter(new TraceContextWebFilter())
             .build();
   }
 
@@ -213,5 +216,59 @@ class LlmToolControllerTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("INVALID_ARGUMENT");
+  }
+
+  /**
+   * 验证未知方法与 tools/call 的错误载体 traceId 使用请求追踪值，JSON-RPC 结构保持不变。
+   *
+   * @throws Exception 解析响应体失败
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  void errorPayloadsReuseRequestTraceId() throws Exception {
+    webTestClient
+        .post()
+        .uri("/mcp/llm")
+        .header(TraceConstant.TRACE_ID_HEADER, "t-java-15")
+        .header(McpProtocolConstant.HEADER, McpProtocolConstant.VERSION)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"unknown/method\"}")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.jsonrpc")
+        .isEqualTo("2.0")
+        .jsonPath("$.id")
+        .isEqualTo(9)
+        .jsonPath("$.error.code")
+        .isEqualTo(-32601)
+        .jsonPath("$.error.data.traceId")
+        .isEqualTo("t-java-15");
+
+    String callBody =
+        "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\","
+            + "\"params\":{\"name\":\"llm_chat\",\"arguments\":{}}}";
+    byte[] body =
+        webTestClient
+            .post()
+            .uri("/mcp/llm")
+            .header(TraceConstant.TRACE_ID_HEADER, "t-java-15")
+            .header(McpProtocolConstant.HEADER, McpProtocolConstant.VERSION)
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(callBody)
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .expectBody()
+            .returnResult()
+            .getResponseBody();
+    Map<String, Object> response = objectMapper.readValue(body, Map.class);
+    Map<String, Object> result = (Map<String, Object>) response.get("result");
+    List<Map<String, Object>> content = (List<Map<String, Object>>) result.get("content");
+    Map<String, Object> error =
+        objectMapper.readValue((String) content.get(0).get("text"), Map.class);
+    Assertions.assertEquals("t-java-15", error.get("traceId"));
+    Assertions.assertEquals("NOT_IMPLEMENTED", error.get("code"));
   }
 }

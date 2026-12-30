@@ -1,0 +1,16 @@
+# platform-app 运行配置
+spring:
+  main:
+    # 关闭启动 banner，避免向 stdout 输出非 JSON 行
+    banner-mode: off
+
+server:
+  # 服务监听端口，可通过环境变量 SERVER_PORT 覆盖
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 仅暴露 health 健康检查端点
+        include: health

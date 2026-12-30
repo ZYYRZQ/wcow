@@ -24,6 +24,13 @@ subprojects {
     apply plugin: 'io.spring.dependency-management'
     apply plugin: 'com.diffplug.spotless'
 
+    // 统一排除 Logback 及其桥接，确保日志统一由 Log4j2 实现
+    configurations.configureEach {
+        exclude group: 'org.springframework.boot', module: 'spring-boot-starter-logging'
+        exclude group: 'ch.qos.logback', module: 'logback-classic'
+        exclude group: 'ch.qos.logback', module: 'logback-core'
+    }
+
     // 统一使用 Java 25 工具链编译与运行
     java {
         toolchain {

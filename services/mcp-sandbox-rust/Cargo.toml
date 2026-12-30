@@ -13,3 +13,11 @@ rmcp = { version = "3.17.0", features = ["server", "transport-streamable-http-se
 serde_json = "1"
 # tokio 提供异步运行时与网络监听能力。
 tokio = { version = "1", features = ["full"] }
+# chrono 用于格式化 +08:00 毫秒时间戳。
+chrono = "0.4"
+# tracing 提供结构化日志事件与任务局部追踪上下文。
+tracing = "0.1"
+# tracing-subscriber 提供 JSON 事件格式化与级别过滤。
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+# uuid 用于生成追踪标识。
+uuid = { version = "1", features = ["v4"] }

@@ -46,9 +46,12 @@ ENV PORT=3000
 # 复制 standalone 构建产物及静态资源
 COPY --from=builder /repo/services/web/.next/standalone ./
 COPY --from=builder /repo/services/web/.next/static ./services/web/.next/static
+# 复制统一 JSON 日志包装模块到应用根目录
+COPY --from=builder /repo/services/web/server-log-format.mjs ./server-log-format.mjs
+COPY --from=builder /repo/services/web/server-logger.mjs ./server-logger.mjs
 
 # 声明服务端口
 EXPOSE 3000
 
-# 启动 standalone 服务入口
-CMD ["node", "services/web/server.js"]
+# 启动 standalone 服务入口，并预加载统一 JSON 日志包装
+CMD ["node", "--no-warnings", "--import", "./server-logger.mjs", "services/web/server.js"]

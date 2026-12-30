@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- platform-gateway 日志配置：全部日志经自定义 JSON 布局输出到 stdout -->
+<Configuration status="WARN" packages="com.wcow.platform.gateway.logging">
+  <Appenders>
+    <Console name="Console" target="SYSTEM_OUT">
+      <JsonLogLayout service="platform-gateway"/>
+    </Console>
+  </Appenders>
+  <Loggers>
+    <Root level="INFO">
+      <AppenderRef ref="Console"/>
+    </Root>
+  </Loggers>
+</Configuration>

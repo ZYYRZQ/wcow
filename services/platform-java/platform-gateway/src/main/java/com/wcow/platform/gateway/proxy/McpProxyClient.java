@@ -2,6 +2,8 @@ package com.wcow.platform.gateway.proxy;
 
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.trace.TraceConstant;
+import com.wcow.platform.common.trace.TraceContextDto;
 import com.wcow.platform.gateway.config.UpstreamProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -44,10 +46,16 @@ public class McpProxyClient {
    * @param sessionId 客户端传入的 Mcp-Session-Id，可为空
    * @param accept 客户端传入的 Accept 头，可为空
    * @param protocolVersion 客户端传入的 MCP-Protocol-Version 头，可为空
+   * @param trace 当前请求追踪上下文
    * @return 上游响应包装结果；服务名未配置时以 NOT_FOUND 异常结束
    */
   public Mono<ProxyResult> forward(
-      String service, String body, String sessionId, String accept, String protocolVersion) {
+      String service,
+      String body,
+      String sessionId,
+      String accept,
+      String protocolVersion,
+      TraceContextDto trace) {
     String url = properties.upstreams().get(service);
     // 未配置对应上游 URL 时返回 NOT_FOUND 平台异常
     if (!StringUtils.hasText(url)) {
@@ -63,6 +71,11 @@ public class McpProxyClient {
             .header(
                 HttpHeaders.ACCEPT,
                 StringUtils.hasText(accept) ? accept : "application/json, text/event-stream");
+    // 向下游透传当前追踪标识，步骤序号加一表示下游调用步骤
+    if (trace != null) {
+      spec.header(TraceConstant.TRACE_ID_HEADER, trace.traceId());
+      spec.header(TraceConstant.TRACE_STEP_HEADER, Long.toString(trace.step() + 1));
+    }
     // 客户端携带会话标识时透传给上游
     if (StringUtils.hasText(sessionId)) {
       spec.header("Mcp-Session-Id", sessionId);
