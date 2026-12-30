@@ -418,13 +418,13 @@ Write-Host "全部检查通过"
 `images` job 使用矩阵构建 7 个镜像并推送：
 
 ```text
-ghcr.io/wcow/platform-app:latest / :<git-sha>
-ghcr.io/wcow/platform-gateway:latest / :<git-sha>
-ghcr.io/wcow/orchestrator:latest / :<git-sha>
-ghcr.io/wcow/mcp-code:latest / :<git-sha>
-ghcr.io/wcow/mcp-intel:latest / :<git-sha>
-ghcr.io/wcow/mcp-sandbox:latest / :<git-sha>
-ghcr.io/wcow/web:latest / :<git-sha>
+ghcr.io/wcow/platform-app:<git-sha>
+ghcr.io/wcow/platform-gateway:<git-sha>
+ghcr.io/wcow/orchestrator:<git-sha>
+ghcr.io/wcow/mcp-code:<git-sha>
+ghcr.io/wcow/mcp-intel:<git-sha>
+ghcr.io/wcow/mcp-sandbox:<git-sha>
+ghcr.io/wcow/web:<git-sha>
 ```
 
 生产环境占位通过 `WCOW_IMAGE_TAG` 指定镜像版本，CI 不包含任何部署步骤。

@@ -32,7 +32,8 @@
 
 ## 3. 依赖引入规则
 
-- 引入的依赖一律使用支持当前基线的正式发布版（latest stable）；禁止 SNAPSHOT、Alpha、Beta、RC、Milestone 等预发布版本。
+- 依赖、基础镜像与 CI 运行环境一律使用固定版本号，禁止 latest、stable 等浮动标签；禁止 SNAPSHOT、Alpha、Beta、RC、Milestone 等预发布版本。
+- 固定版本选择当前项目技术栈兼容的最新稳定版本，优先级：兼容 > 最新 > 稳定。
 - 依赖按需、最小化引入；能用现有依赖与标准库实现的不新增。
 - 新增依赖前核对传递依赖，排除未使用、重复或冲突的传递依赖。
 - Java 侧版本由根 `build.gradle` 的 Spring Boot 插件与 dependency-management 统一管理，模块脚本不写版本号。

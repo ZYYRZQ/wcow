@@ -1,5 +1,5 @@
 # 第一阶段：使用稳定版 Rust 镜像构建发布二进制。
-FROM rust:latest AS builder
+FROM rust:1.99.1 AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY src ./src

@@ -2,7 +2,7 @@
 FROM python:3.13-slim
 
 # 从官方镜像复制 uv 包管理工具
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /bin/
 
 WORKDIR /app
 
