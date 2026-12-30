@@ -89,14 +89,22 @@ public class McpProxyController {
         .forward(service, payload, sessionId, accept, protocolVersion)
         .map(result -> toResponse(service, result))
         // 转发过程中的异常统一转换为错误响应
-        .onErrorResume(
-            error -> {
-              ErrorDto dto = normalizer.fromException(service, error);
-              return Mono.just(
-                  ResponseEntity.status(statusOf(dto))
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .body(writeJson(dto)));
-            });
+        .onErrorResume(error -> toErrorResponse(service, error));
+  }
+
+  /**
+   * 将转发过程中的异常转换为统一错误响应。
+   *
+   * @param service 上游服务名
+   * @param error 转发过程中的异常
+   * @return 包含统一错误载体的响应实体
+   */
+  private Mono<ResponseEntity<String>> toErrorResponse(String service, Throwable error) {
+    ErrorDto dto = normalizer.fromException(service, error);
+    return Mono.just(
+        ResponseEntity.status(statusOf(dto))
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(writeJson(dto)));
   }
 
   /**

@@ -7,6 +7,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
@@ -71,23 +72,39 @@ public class McpProxyClient {
       spec.header(McpProtocolConstant.HEADER, protocolVersion);
     }
     // 请求体为空时以空字符串转发，响应体缺失时按空字符串处理
-    return spec.bodyValue(body == null ? "" : body)
-        .exchangeToMono(
-            response ->
-                response
-                    .bodyToMono(String.class)
-                    .defaultIfEmpty("")
-                    .map(
-                        responseBody ->
-                            new ProxyResult(
-                                response.statusCode().value(),
-                                responseBody,
-                                response.headers().asHttpHeaders().getFirst("Mcp-Session-Id"),
-                                // 上游未返回 Content-Type 时默认为 application/json
-                                response
-                                    .headers()
-                                    .contentType()
-                                    .map(MediaType::toString)
-                                    .orElse(MediaType.APPLICATION_JSON_VALUE))));
+    return spec.bodyValue(body == null ? "" : body).exchangeToMono(this::toResult);
+  }
+
+  /**
+   * 将上游 HTTP 响应转换为代理响应包装结果。
+   *
+   * @param response 上游 HTTP 响应
+   * @return 包含状态码、响应体、会话标识与内容类型的响应包装结果
+   */
+  private Mono<ProxyResult> toResult(ClientResponse response) {
+    return response
+        .bodyToMono(String.class)
+        .defaultIfEmpty("")
+        .map(responseBody -> toProxyResult(response, responseBody));
+  }
+
+  /**
+   * 构造上游响应包装结果，内容类型缺失时默认为 application/json。
+   *
+   * @param response 上游 HTTP 响应
+   * @param responseBody 上游响应体
+   * @return 代理响应包装结果
+   */
+  private ProxyResult toProxyResult(ClientResponse response, String responseBody) {
+    return new ProxyResult(
+        response.statusCode().value(),
+        responseBody,
+        response.headers().asHttpHeaders().getFirst("Mcp-Session-Id"),
+        // 上游未返回 Content-Type 时默认为 application/json
+        response
+            .headers()
+            .contentType()
+            .map(MediaType::toString)
+            .orElse(MediaType.APPLICATION_JSON_VALUE));
   }
 }
