@@ -62,6 +62,11 @@ pub fn init_logging(service: &'static str) {
     install_panic_hook();
 }
 
+/// 记录带 error 对象的 ERROR 日志，供服务入口与请求处理统一调用。
+pub fn log_error(message: &str, error: &dyn fmt::Display) {
+    tracing::error!(error = %error, message = message);
+}
+
 /// 安装 panic hook，将 panic 信息通过 tracing 输出为 JSON 错误日志。
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
@@ -448,6 +453,21 @@ mod tests {
                 .expect("panic field")
                 .contains("boom")
         );
+    }
+
+    /// R-02：log_error 输出单行 ERROR JSON 日志。
+    #[test]
+    fn r_07_log_error_outputs_single_json_line() {
+        let text = capture_logs(|| {
+            log_error("bind failed", &"address in use");
+        });
+        let logs = parse_logs(&text);
+        assert_eq!(logs.len(), 1);
+        let entry = &logs[0];
+        assert_eq!(entry["level"], "ERROR");
+        assert_eq!(entry["service"], "mcp-sandbox");
+        assert_eq!(entry["message"], "bind failed");
+        assert_eq!(entry["error"]["message"], "address in use");
     }
 
     /// R-03：resolve_trace 生成与复用规则。

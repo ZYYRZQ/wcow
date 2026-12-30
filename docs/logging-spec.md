@@ -115,7 +115,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 | 日志器构造 | `internal/logging/logging.go` | `New(service)` 基于 `slog.NewJSONHandler`，`ReplaceAttr` 重命名 time/level/msg 并格式化 +08:00 时间戳与级别 |
 | 追踪 Handler | `internal/logging/logging.go` | `traceHandler` 追加 service 字段，从 context 读取追踪上下文追加 traceId 与数字 step |
 | 追踪上下文 | `internal/logging/trace.go` | `TraceContext`、`WithTrace`、`TraceFromContext`、`ResolveTrace`、`NewTraceID` |
-| 标准库适配 | `internal/logging/logging.go` | `StdLogWriter` 将标准库 `log` 输出转为 INFO JSON 日志 |
+| 标准库适配 | `internal/logging/logging.go` | `StdLogWriter` 将每次 `Write` 合并为单条单行 JSON，`http: panic serving` 开头记 ERROR，其余记 INFO，空白输入跳过 |
 | HTTP 中间件 | `internal/server/trace.go` | `statusRecorder` 记录状态码，`TraceMiddleware` 解析/生成上下文、回写响应头、记录访问日志 |
 | 服务入口 | `cmd/mcp-code/main.go` | 初始化日志器，设置 `slog.Default` 与 `http.Server.ErrorLog`，挂载追踪中间件 |
 
@@ -125,17 +125,17 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 | --- | --- | --- |
 | 追踪上下文 | `src/logging.rs` | `TraceContext`、`tokio::task_local! TRACE`、`resolve_trace`、`TRACE.scope` 绑定 |
 | JSON 格式化器 | `src/logging.rs` | `JsonLogFormatter` 实现 `FormatEvent`，`FieldVisitor` 收集 message、error 与附加字段，`normalize_level` 归一 TRACE 为 DEBUG |
-| 初始化 | `src/logging.rs` | `init_logging` 注册 stdout Subscriber、EnvFilter，并安装 panic hook 将 panic 输出为 ERROR JSON |
+| 初始化 | `src/logging.rs` | `init_logging` 注册 stdout Subscriber、EnvFilter 并安装 panic hook；`log_error` 统一输出带 error 对象的 ERROR JSON 日志 |
 | 中间件 | `src/logging.rs` | `trace_middleware` 在任务局部作用域内调用下游、回写响应头、按状态码记录访问日志 |
 | 路由接入 | `src/server.rs` | `router()` 通过 `axum::middleware::from_fn(trace_middleware)` 统一挂载 |
-| 服务入口 | `src/main.rs` | 先 `init_logging("mcp-sandbox")`，再输出监听地址并启动 axum 服务 |
+| 服务入口 | `src/main.rs` | 先 `init_logging("mcp-sandbox")`，再由 `run()` 绑定地址、输出监听地址并启动 axum 服务；失败经 `log_error` 输出单条 ERROR JSON 后退出码 1 |
 
 ### 4.7 web（Node.js / Next.js standalone）
 
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
 | 格式化函数 | `server-log-format.mjs` | `formatTimestamp` 生成 +08:00 毫秒时间戳；`formatLog` 归一级别、用 `node:util.format` 生成 message、首参为 Error 时输出 error 对象 |
-| console 包装 | `server-logger.mjs` | 通过 Symbol 防止重复包装，重写 debug/info/log/warn/error，每次调用经 stdout 输出单行 JSON |
+| console 包装 | `server-logger.mjs` | 通过 Symbol 防止重复包装，重写 debug/info/log/warn/error 输出单行 JSON；注册 `uncaughtException` 与 `unhandledRejection`，以 ERROR JSON 输出后退出码 1，非 Error 拒绝原因包装为 Error |
 | 容器镜像 | `services/web/Dockerfile` | 复制两个 mjs 到应用根目录，CMD 使用 `node --no-warnings --import ./server-logger.mjs services/web/server.js` |
 
 ## 5. 采集与存储配置

@@ -89,14 +89,16 @@ type stdLogWriter struct {
 	logger *slog.Logger
 }
 
-// Write 将输入按行拆分后逐行输出为 INFO 日志。
+// Write 将每次写入合并为一条 JSON 日志，panic 栈记 ERROR，其余记 INFO。
 func (w *stdLogWriter) Write(p []byte) (int, error) {
-	text := strings.TrimRight(string(p), "\n")
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		w.logger.Info(line)
+	text := strings.TrimRight(string(p), "\r\n")
+	if strings.TrimSpace(text) == "" {
+		return len(p), nil
+	}
+	if strings.HasPrefix(text, "http: panic serving") {
+		w.logger.Error(text)
+	} else {
+		w.logger.Info(text)
 	}
 	return len(p), nil
 }

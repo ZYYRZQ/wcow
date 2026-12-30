@@ -183,3 +183,64 @@ func TestStdLogWriterOutputsJson(t *testing.T) {
 	}
 	var _ = slog.LevelInfo
 }
+
+// TestStdLogWriterKeepsMultilineAsSingleRecord 验证一次写入的多行文本合并为单条 INFO JSON。
+func TestStdLogWriterKeepsMultilineAsSingleRecord(t *testing.T) {
+	output := captureStdout(t, func() {
+		logger := New("mcp-code")
+		_, err := StdLogWriter(logger).Write([]byte("line1\nline2\n"))
+		if err != nil {
+			t.Fatalf("write failed: %v", err)
+		}
+	})
+	logs := parseLines(t, output)
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 log, got %d", len(logs))
+	}
+	entry := logs[0]
+	if entry["level"] != "INFO" || entry["service"] != "mcp-code" {
+		t.Errorf("unexpected log: %v", entry)
+	}
+	message, _ := entry["message"].(string)
+	if !strings.Contains(message, "line1") || !strings.Contains(message, "line2") {
+		t.Errorf("expected message kept both lines, got %q", message)
+	}
+}
+
+// TestStdLogWriterMapsPanicToError 验证 http panic 栈输出为单条 ERROR JSON。
+func TestStdLogWriterMapsPanicToError(t *testing.T) {
+	output := captureStdout(t, func() {
+		logger := New("mcp-code")
+		stack := "http: panic serving 127.0.0.1:1234: boom\ngoroutine 1 [running]:\nmain.main()\n"
+		_, err := StdLogWriter(logger).Write([]byte(stack))
+		if err != nil {
+			t.Fatalf("write failed: %v", err)
+		}
+	})
+	logs := parseLines(t, output)
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 log, got %d", len(logs))
+	}
+	entry := logs[0]
+	if entry["level"] != "ERROR" || entry["service"] != "mcp-code" {
+		t.Errorf("unexpected log: %v", entry)
+	}
+	message, _ := entry["message"].(string)
+	if !strings.Contains(message, "http: panic serving") || !strings.Contains(message, "goroutine 1") {
+		t.Errorf("expected panic message kept, got %q", message)
+	}
+}
+
+// TestStdLogWriterSkipsBlankInput 验证空白输入不产生日志。
+func TestStdLogWriterSkipsBlankInput(t *testing.T) {
+	output := captureStdout(t, func() {
+		logger := New("mcp-code")
+		_, err := StdLogWriter(logger).Write([]byte("\n  \n"))
+		if err != nil {
+			t.Fatalf("write failed: %v", err)
+		}
+	})
+	if strings.TrimSpace(output) != "" {
+		t.Errorf("expected empty output, got %q", output)
+	}
+}
