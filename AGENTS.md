@@ -54,6 +54,8 @@ uv run --package wcow-repo-tools wcow-tools check-contracts
 uv run --package wcow-repo-tools wcow-tools generate-stubs --check
 uv run --package wcow-repo-tools wcow-tools test-hygiene
 uv run --package wcow-repo-tools wcow-tools ci-watch --sha <sha>
+uv run --package wcow-repo-tools wcow-tools apifox add --name <名称> --method <方法> --path <路径> [--folder <目录>] [--header "K: V"] [--body <JSON|@文件>] [--pre-script <脚本|@文件>] [--post-script <脚本|@文件>]
+uv run --package wcow-repo-tools wcow-tools apifox sync [--spec <OpenAPI 文件>]
 cd services/platform-java && ./gradlew spotlessCheck test --max-workers=1
 cd services/mcp-code-go && go test ./...
 cd services/mcp-sandbox-rust && cargo test
