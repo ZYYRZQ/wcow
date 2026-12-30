@@ -6,9 +6,9 @@ requires-python = ">=3.13"
 # 运行时依赖：FastMCP 提供 MCP 协议服务，uvicorn 提供 ASGI 服务
 dependencies = ["fastmcp>=2,<3", "uvicorn>=0.30"]
 
-# 仅开发/测试期使用的依赖组：pytest 与异步插件、ruff 检查、mypy 类型检查
+# 仅开发/测试期使用的依赖组：pytest 与异步插件、httpx2 测试客户端、ruff 检查、mypy 类型检查
 [dependency-groups]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "httpx2>=2.0.0", "ruff>=0.6", "mypy>=1.11"]
 
 # 构建后端使用 hatchling
 [build-system]
@@ -37,6 +37,7 @@ python_version = "3.13"
 mypy_path = "src"
 files = ["src"]
 
-# pytest 配置：异步用例自动使用 asyncio 模式，无需显式标记
+# pytest 配置：异步用例自动使用 asyncio 模式，无需显式标记；显式声明异步 fixture 作用域避免弃用告警
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

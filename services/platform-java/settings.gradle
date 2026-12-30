@@ -2,7 +2,7 @@
 pluginManagement {
     repositories {
         // 插件仓库优先使用阿里云镜像，其次为 Gradle 官方插件门户
-        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        maven { url = 'https://maven.aliyun.com/repository/gradle-plugin' }
         gradlePluginPortal()
     }
 }
@@ -12,8 +12,8 @@ dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
         // 依赖仓库依次使用阿里云、华为云镜像与 Maven Central
-        maven { url 'https://maven.aliyun.com/repository/public' }
-        maven { url 'https://repo.huaweicloud.com/repository/maven/' }
+        maven { url = 'https://maven.aliyun.com/repository/public' }
+        maven { url = 'https://repo.huaweicloud.com/repository/maven/' }
         mavenCentral()
     }
 }

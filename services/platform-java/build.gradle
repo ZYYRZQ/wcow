@@ -42,6 +42,8 @@ subprojects {
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
         options.release = 25
+        // 开启弃用与未检查告警，并将任何编译告警视为错误
+        options.compilerArgs += ['-Xlint:deprecation', '-Xlint:unchecked', '-Werror']
     }
 
     // 所有测试任务统一使用 JUnit Platform，并注入契约目录系统属性
@@ -52,7 +54,7 @@ subprojects {
         testLogging {
             // 仅输出失败用例及完整异常堆栈
             events 'failed'
-            exceptionFormat 'full'
+            exceptionFormat = 'full'
         }
     }
 

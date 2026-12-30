@@ -54,4 +54,4 @@ COPY --from=builder /repo/services/web/server-logger.mjs ./server-logger.mjs
 EXPOSE 3000
 
 # 启动 standalone 服务入口，并预加载统一 JSON 日志包装
-CMD ["node", "--no-warnings", "--import", "./server-logger.mjs", "services/web/server.js"]
+CMD ["node", "--import", "./server-logger.mjs", "services/web/server.js"]

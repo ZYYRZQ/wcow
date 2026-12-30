@@ -3,3 +3,9 @@ members = ["tools/repo-tools", "services/orchestrator-python", "services/mcp-int
 
 [tool.uv]
 package = false
+# 锁定 authlib 到未弃用 authlib.jose 的最后兼容版本 1.6.12，避免导入时触发 AuthlibDeprecationWarning
+constraint-dependencies = ["authlib<1.7"]
+
+# pytest 公共配置：显式声明异步 fixture 事件循环作用域，避免 pytest-asyncio 弃用告警
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"

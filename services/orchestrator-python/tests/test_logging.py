@@ -88,7 +88,8 @@ def test_p02_level_mapping_and_error_object(capsys: pytest.CaptureFixture[str]) 
     configure_logging("orchestrator")
     import warnings
 
-    warnings.warn("warn-text", UserWarning, stacklevel=2)
+    # 直接调用 showwarning 验证 captureWarnings 已接管输出，避免 -W error 将测试告警转为异常
+    warnings.showwarning("warn-text", UserWarning, "test_logging.py", 1)
     logs = _parse_logs(capsys.readouterr().out)
     assert any("warn-text" in str(entry.get("message", "")) for entry in logs)
 

@@ -67,7 +67,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 | --- | --- | --- |
 | 公共追踪模型 | `platform-common/.../trace/TraceConstant.java`、`TraceContextDto.java` | 定义请求头名、属性键、ThreadContext 键、默认 step 与追踪记录 |
 | JSON 布局 | `platform-app/.../logging/JsonLogLayout.java` | 输出固定顺序字段，读取 ThreadContext 的 traceId/step，异常转为 error 对象 |
-| 日志配置 | `platform-app/src/main/resources/log4j2-spring.xml` | Console Appender 使用 `JsonLogLayout service="platform-app"` |
+| 日志配置 | `platform-app/src/main/resources/log4j2-spring.xml` | Console Appender 使用 `JsonLogLayout service="platform-app"`；插件注册由 `log4j-core` annotationProcessor 生成，不使用 `packages` 扫描 |
 | 追踪过滤器 | `platform-app/.../web/TraceIdFilter.java` | 解析/生成追踪上下文，写请求属性与 ThreadContext，回写响应头，记录访问日志，finally 清理 |
 | 异常处理 | `platform-app/.../web/GlobalExceptionHandler.java` | 从请求属性读取 `TraceContextDto` 填充 `ErrorDto.traceId` |
 | 构建约束 | 根 `build.gradle`、`platform-app/build.gradle` | 全局排除 Logback 与 `spring-boot-starter-logging`，引入 `spring-boot-starter-log4j2` |
@@ -78,7 +78,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
 | JSON 布局 | `platform-gateway/.../logging/JsonLogLayout.java` | 与 app 相同字段规则，service 固定 `platform-gateway` |
-| 日志配置 | `platform-gateway/src/main/resources/log4j2-spring.xml` | Console Appender 使用网关 JSON 布局 |
+| 日志配置 | `platform-gateway/src/main/resources/log4j2-spring.xml` | Console Appender 使用网关 JSON 布局；插件注册由 `log4j-core` annotationProcessor 生成，不使用 `packages` 扫描 |
 | 追踪过滤器 | `platform-gateway/.../web/TraceContextWebFilter.java` | 最高优先级 WebFilter，写 exchange 属性与响应头，`doFinally` 记录访问日志 |
 | 日志上下文助手 | `platform-gateway/.../logging/TraceContextLog.java` | Reactor 回调中显式 put/clear ThreadContext，避免线程切换丢上下文 |
 | 代理转发 | `platform-gateway/.../proxy/McpProxyClient.java` | 转发上游时附加 `X-Trace-Id` 与 `step + 1` |
@@ -136,7 +136,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 | --- | --- | --- |
 | 格式化函数 | `server-log-format.mjs` | `formatTimestamp` 生成 +08:00 毫秒时间戳；`formatLog` 归一级别、用 `node:util.format` 生成 message、首参为 Error 时输出 error 对象 |
 | console 包装 | `server-logger.mjs` | 通过 Symbol 防止重复包装，重写 debug/info/log/warn/error 输出单行 JSON；注册 `uncaughtException` 与 `unhandledRejection`，以 ERROR JSON 输出后退出码 1，非 Error 拒绝原因包装为 Error |
-| 容器镜像 | `services/web/Dockerfile` | 复制两个 mjs 到应用根目录，CMD 使用 `node --no-warnings --import ./server-logger.mjs services/web/server.js` |
+| 容器镜像 | `services/web/Dockerfile` | 复制两个 mjs 到应用根目录，CMD 使用 `node --import ./server-logger.mjs services/web/server.js` |
 
 ### 4.8 日志级别配置位置与优先级
 

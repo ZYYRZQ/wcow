@@ -52,12 +52,12 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 | --- | --- |
 | `contracts` | uv sync、pytest、`check-contracts`、`generate-stubs --check` |
 | `hygiene` | `wcow-tools test-hygiene` |
-| `java` | setup-java 25，`./gradlew spotlessCheck test --max-workers=1` |
-| `python` | orchestrator 与 mcp-intel 的 ruff、mypy、pytest |
+| `java` | setup-java 25，Gradle 弃用告警视为失败（`org.gradle.warning.mode=fail`），编译开启 `-Xlint:deprecation -Xlint:unchecked -Werror`，`./gradlew spotlessCheck test --max-workers=1` |
+| `python` | orchestrator 与 mcp-intel 的 ruff、mypy、pytest（`-W error`） |
 | `go` | gofmt 检查、golangci-lint、go test |
 | `rust` | cargo fmt --check、clippy -D warnings、cargo test |
 | `web` | pnpm lint、typecheck、test、build |
-| `compose-smoke` | compose up --build --wait、smoke-compose、down -v |
+| `compose-smoke` | compose up --build --wait、7 个业务服务启动日志零警告扫描（命中 `WARN`/`Warning`/`DeprecationWarning` 即失败）、smoke-compose、down -v |
 | `images` | 仅 main 分支，构建并推送 ghcr 镜像，无部署步骤 |
 
 ## 5. 镜像构建推送规则

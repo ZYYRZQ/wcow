@@ -20,7 +20,7 @@ function Invoke-Checked {
 # 前置条件：uv 可用；失败时 Invoke-Checked 立即抛出异常终止
 Write-Host "[1/7] 契约与工具链"
 Invoke-Checked { uv sync --frozen }
-Invoke-Checked { uv run --package wcow-repo-tools pytest tools/repo-tools/tests }
+Invoke-Checked { uv run --package wcow-repo-tools pytest -W error tools/repo-tools/tests }
 Invoke-Checked { uv run --package wcow-repo-tools wcow-tools check-contracts }
 Invoke-Checked { uv run --package wcow-repo-tools wcow-tools generate-stubs --check }
 Invoke-Checked { uv run --package wcow-repo-tools wcow-tools test-hygiene }
@@ -37,10 +37,10 @@ Pop-Location
 Write-Host "[3/7] Python"
 Invoke-Checked { uv run --package wcow-orchestrator ruff check services/orchestrator-python }
 Invoke-Checked { uv run --package wcow-orchestrator mypy services/orchestrator-python/src }
-Invoke-Checked { uv run --package wcow-orchestrator pytest services/orchestrator-python/tests }
+Invoke-Checked { uv run --package wcow-orchestrator pytest -W error services/orchestrator-python/tests }
 Invoke-Checked { uv run --package wcow-mcp-intel ruff check services/mcp-intel-python }
 Invoke-Checked { uv run --package wcow-mcp-intel mypy services/mcp-intel-python/src }
-Invoke-Checked { uv run --package wcow-mcp-intel pytest services/mcp-intel-python/tests }
+Invoke-Checked { uv run --package wcow-mcp-intel pytest -W error services/mcp-intel-python/tests }
 
 # [4/7] Go：gofmt 检查、go vet 与 go test
 # 前置条件：Go 1.25 可用；gofmt 有输出或任一命令失败即终止
@@ -89,6 +89,17 @@ if ($Compose) {
     try {
         # 前置条件：Docker 可用；--wait 会等待全部服务健康检查通过
         Invoke-Checked { docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait }
+        # 扫描 7 个业务服务启动日志，出现 WARN、Warning、DeprecationWarning 即失败
+        $startupLog = Join-Path $env:TEMP "compose-startup.log"
+        docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml logs --no-color platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox web > $startupLog
+        if ($LASTEXITCODE -ne 0) {
+            throw "收集 compose 启动日志失败，退出码 $LASTEXITCODE"
+        }
+        $hits = Select-String -Path $startupLog -Pattern "WARN|Warning|DeprecationWarning"
+        if ($hits) {
+            $hits | ForEach-Object { Write-Host $_ }
+            throw "compose 启动日志存在警告"
+        }
         Invoke-Checked { uv run --package wcow-repo-tools wcow-tools smoke-compose }
     }
     finally {

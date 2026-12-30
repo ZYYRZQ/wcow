@@ -11,7 +11,7 @@ WITH_COMPOSE="${1:-}"
 # 前置条件：uv 可用；任一命令非 0 退出码立即终止后续阶段（set -euo pipefail）
 echo "[1/7] 契约与工具链"
 uv sync --frozen
-uv run --package wcow-repo-tools pytest tools/repo-tools/tests
+uv run --package wcow-repo-tools pytest -W error tools/repo-tools/tests
 uv run --package wcow-repo-tools wcow-tools check-contracts
 uv run --package wcow-repo-tools wcow-tools generate-stubs --check
 uv run --package wcow-repo-tools wcow-tools test-hygiene
@@ -26,10 +26,10 @@ echo "[2/7] Java"
 echo "[3/7] Python"
 uv run --package wcow-orchestrator ruff check services/orchestrator-python
 uv run --package wcow-orchestrator mypy services/orchestrator-python/src
-uv run --package wcow-orchestrator pytest services/orchestrator-python/tests
+uv run --package wcow-orchestrator pytest -W error services/orchestrator-python/tests
 uv run --package wcow-mcp-intel ruff check services/mcp-intel-python
 uv run --package wcow-mcp-intel mypy services/mcp-intel-python/src
-uv run --package wcow-mcp-intel pytest services/mcp-intel-python/tests
+uv run --package wcow-mcp-intel pytest -W error services/mcp-intel-python/tests
 
 # [4/7] Go：gofmt 检查、go vet 与 go test
 # 前置条件：Go 1.25 可用；gofmt 有输出或任一命令失败即终止
@@ -62,6 +62,9 @@ if [ "$WITH_COMPOSE" = "--compose" ]; then
   fi
   # 前置条件：Docker 可用；--wait 会等待全部服务健康检查通过
   docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
+  # 扫描 7 个业务服务启动日志，出现 WARN、Warning、DeprecationWarning 即失败
+  docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml logs --no-color platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox web > "${TMPDIR:-/tmp}/compose-startup.log"
+  if grep -nE "WARN|Warning|DeprecationWarning" "${TMPDIR:-/tmp}/compose-startup.log"; then exit 1; fi
   uv run --package wcow-repo-tools wcow-tools smoke-compose
   docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml down -v
 fi

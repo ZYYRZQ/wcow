@@ -18,7 +18,7 @@ jobs:
       # 严格按锁文件同步 Python 依赖
       - run: uv sync --frozen
       # 执行仓库工具自身单元测试
-      - run: uv run --package wcow-repo-tools pytest tools/repo-tools/tests
+      - run: uv run --package wcow-repo-tools pytest -W error tools/repo-tools/tests
       # 校验四组契约目录的合法性
       - run: uv run --package wcow-repo-tools wcow-tools check-contracts
       # 校验生成的四份工具清单与契约保持一致
@@ -57,11 +57,11 @@ jobs:
       # 编排服务静态检查、类型检查与测试
       - run: uv run --package wcow-orchestrator ruff check services/orchestrator-python
       - run: uv run --package wcow-orchestrator mypy services/orchestrator-python/src
-      - run: uv run --package wcow-orchestrator pytest services/orchestrator-python/tests
+      - run: uv run --package wcow-orchestrator pytest -W error services/orchestrator-python/tests
       # 情报 MCP 服务静态检查、类型检查与测试
       - run: uv run --package wcow-mcp-intel ruff check services/mcp-intel-python
       - run: uv run --package wcow-mcp-intel mypy services/mcp-intel-python/src
-      - run: uv run --package wcow-mcp-intel pytest services/mcp-intel-python/tests
+      - run: uv run --package wcow-mcp-intel pytest -W error services/mcp-intel-python/tests
 
   # Go 代码检索 MCP：gofmt、golangci-lint 与 go test
   go:
@@ -132,6 +132,10 @@ jobs:
           printf 'ZO_ROOT_USER_EMAIL=root@wcow.local\nZO_ROOT_USER_PASSWORD=%sAa1!\n' "$(openssl rand -hex 16)" > infra/secrets/openobserve.env
       # 构建并后台启动全部服务，--wait 等待所有健康检查通过
       - run: docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
+      # 扫描 7 个业务服务启动日志，出现 WARN、Warning、DeprecationWarning 即失败
+      - run: |
+          docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml logs --no-color platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox web > "$RUNNER_TEMP/compose-startup.log"
+          if grep -nE "WARN|Warning|DeprecationWarning" "$RUNNER_TEMP/compose-startup.log"; then exit 1; fi
       - run: uv run --package wcow-repo-tools wcow-tools smoke-compose
       # 无论成功与否都清理容器、数据卷与测试日志目录
       - if: always()
