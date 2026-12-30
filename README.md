@@ -109,6 +109,8 @@ uv run --package wcow-repo-tools wcow-tools smoke-compose
 docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml down -v
 ```
 
+dev 中间件数据保存在 `E:\software\wcow`（`postgres`、`redis`、`rabbitmq` 三个子目录），`down -v` 不影响该目录。
+
 #### test 环境（不发布中间件端口，项目名 `wcow-test`，镜像 tag `:test`）
 
 启动（一行命令）：

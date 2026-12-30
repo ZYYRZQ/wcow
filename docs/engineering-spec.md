@@ -4,7 +4,7 @@
 
 | 环境 | 用途 | 中间件端口 | 镜像来源 |
 | --- | --- | --- | --- |
-| dev | 本地开发调试 | 发布 postgres、redis、rabbitmq 与 openobserve 5080 端口 | 本地构建 |
+| dev | 本地开发调试，中间件数据绑定到 `E:\software\wcow` 保留 | 发布 postgres、redis、rabbitmq 与 openobserve 5080 端口 | 本地构建 |
 | test | Compose 冒烟与验收 | 不发布 | 本地构建，tag `:test` |
 | prod | 配置占位 | 不发布 | `ghcr.io/wcow/<service>:${WCOW_IMAGE_TAG}` |
 
@@ -35,6 +35,7 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 | `RABBITMQ_DEFAULT_PASS` | RabbitMQ 密码 |
 | `WCOW_IMAGE_TAG` | 镜像标签，prod 使用 |
 | `WCOW_LOG_DIR` | 日志数据绑定目录，dev 为 `D:\project\wcow\logs`，test 为 `../../logs`，prod 为 `/var/log/wcow` |
+| `WCOW_DATA_DIR` | 中间件数据绑定目录，仅 dev 使用，为 `E:/software/wcow`，test 与 prod 不使用 |
 
 - 环境变量文件与 compose 同目录：`infra/compose/.env-dev`、`infra/compose/.env-test`、`infra/compose/.env-prod`，启动时通过 `--env-file` 指定。
 - `.env-dev`、`.env-test` 填写本地默认值；`.env-prod` 仅占位，真实密钥不得提交仓库；本地临时覆盖文件 `.env` / `.env.*` 不入库。

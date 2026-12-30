@@ -4,15 +4,36 @@ services:
   postgres:
     ports:
       - "5432:5432"
+    # dev 持久化：PG18 的 PGDATA 为 /var/lib/postgresql/18/docker，需挂载父目录 /var/lib/postgresql
+    volumes:
+      - type: bind
+        source: ${WCOW_DATA_DIR}/postgres
+        target: /var/lib/postgresql
   # 将 Redis 端口映射到宿主机
   redis:
     ports:
       - "6379:6379"
+    # dev 持久化：挂载 /data 保存 AOF 与 RDB 文件
+    volumes:
+      - type: bind
+        source: ${WCOW_DATA_DIR}/redis
+        target: /data
+    # dev 开启 AOF 持久化，每秒刷盘，避免仅依赖 RDB 定时快照
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wcow}", "--appendonly", "yes", "--appendfsync", "everysec"]
   # 暴露 RabbitMQ AMQP 端口与管理界面端口
   rabbitmq:
     ports:
       - "5672:5672"
       - "15672:15672"
+    # dev 持久化：固定节点名，避免容器重建后主机名变化导致 mnesia 目录找不到、队列丢失
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_NODENAME: rabbit@rabbitmq
+    # dev 持久化：挂载 /var/lib/rabbitmq 保存 mnesia 与 .erlang.cookie
+    volumes:
+      - type: bind
+        source: ${WCOW_DATA_DIR}/rabbitmq
+        target: /var/lib/rabbitmq
   # 以下各业务服务统一将运行环境设为 dev
   platform-app:
     environment:
