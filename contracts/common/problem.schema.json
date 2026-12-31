@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wcow.local/contracts/common/problem.schema.json",
+  "title": "ProblemDto",
+  "type": "object",
+  "required": ["type", "title", "status", "detail", "instance", "code", "traceId", "retryable"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "type": "string",
+      "pattern": "^https://wcow\\.local/errors/[a-z0-9-]+$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "detail": {
+      "type": "string",
+      "minLength": 1
+    },
+    "instance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "code": {
+      "type": "string",
+      "enum": [
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "PERMISSION_DENIED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "RATE_LIMITED",
+        "INTERNAL",
+        "NOT_IMPLEMENTED",
+        "UPSTREAM_ERROR",
+        "CIRCUIT_OPEN",
+        "TIMEOUT",
+        "PATH_OUT_OF_ROOT",
+        "SANDBOX_TIMEOUT",
+        "SANDBOX_RESOURCE_EXCEEDED",
+        "SANDBOX_NETWORK_DENIED",
+        "SANDBOX_ISOLATION_VIOLATION",
+        "METHOD_NOT_ALLOWED",
+        "UNSUPPORTED_MEDIA_TYPE",
+        "IDEMPOTENCY_CONFLICT"
+      ]
+    },
+    "traceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "details": {
+      "type": ["object", "null"]
+    }
+  }
+}

@@ -1,7 +1,7 @@
-openapi: 3.1.0
+openapi: 3.1.2
 info:
   title: Wcow Platform API
-  version: 1.2.0
+  version: 1.3.0
   description: REST API contract for the wcow platform.
 servers:
   - url: http://localhost:8080
@@ -67,6 +67,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/v1/sessions:
@@ -98,6 +100,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/v1/sessions/current:
@@ -106,10 +110,11 @@ paths:
       tags: [sessions]
       x-apifox-folder: platform-java/auth
       summary: Refresh current session token
+      security: []
       requestBody:
         required: true
         content:
-          application/json:
+          application/merge-patch+json:
             schema:
               $ref: '#/components/schemas/SessionRefresh'
       responses:
@@ -189,6 +194,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/v1/teams/{teamId}:
@@ -199,13 +206,19 @@ paths:
       summary: Get a team
       parameters:
         - $ref: '#/components/parameters/TeamId'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Team detail
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Team'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -224,7 +237,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/json:
+          application/merge-patch+json:
             schema:
               $ref: '#/components/schemas/TeamUpdate'
       responses:
@@ -295,6 +308,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/v1/team-memberships:
@@ -329,6 +344,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/v1/teams/{teamId}/members/{userId}:
@@ -403,6 +420,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/v1/projects/{projectId}:
@@ -413,13 +432,19 @@ paths:
       summary: Get a project
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Project detail
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Project'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -438,7 +463,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/json:
+          application/merge-patch+json:
             schema:
               $ref: '#/components/schemas/ProjectUpdate'
       responses:
@@ -538,6 +563,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/v1/tasks/{taskId}:
@@ -548,13 +575,19 @@ paths:
       summary: Get a task
       parameters:
         - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Task detail
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -620,6 +653,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/v1/tasks/{taskId}/events:
@@ -745,15 +780,15 @@ paths:
               schema:
                 type: string
         '400':
-          $ref: '#/components/responses/BadRequest'
+          $ref: '#/components/responses/McpBadRequest'
         '404':
-          $ref: '#/components/responses/NotFound'
+          $ref: '#/components/responses/McpNotFound'
         '501':
-          $ref: '#/components/responses/NotImplemented'
+          $ref: '#/components/responses/McpNotImplemented'
         '502':
-          $ref: '#/components/responses/UpstreamError'
+          $ref: '#/components/responses/McpUpstreamError'
         '504':
-          $ref: '#/components/responses/Timeout'
+          $ref: '#/components/responses/McpTimeout'
   /mcp/llm:
     post:
       operationId: postMcpLlm
@@ -774,13 +809,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/McpMessage'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          $ref: '#/components/responses/McpBadRequest'
         '501':
-          $ref: '#/components/responses/NotImplemented'
+          $ref: '#/components/responses/McpNotImplemented'
         '502':
-          $ref: '#/components/responses/UpstreamError'
+          $ref: '#/components/responses/McpUpstreamError'
         '504':
-          $ref: '#/components/responses/Timeout'
+          $ref: '#/components/responses/McpTimeout'
 components:
   securitySchemes:
     bearerAuth:
@@ -812,8 +847,10 @@ components:
     Sort:
       name: sort
       in: query
+      description: 排序参数，语法为 `field,-field`，字段前缀 `-` 表示降序，多个字段以逗号分隔
       schema:
         type: string
+        pattern: '^-?[A-Za-z][A-Za-z0-9_]*(,-?[A-Za-z][A-Za-z0-9_]*)*$'
     TeamId:
       name: teamId
       in: path
@@ -838,44 +875,96 @@ components:
       required: true
       schema:
         type: string
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: 条件请求头，资源 ETag 与给定值匹配时返回 304
+      schema:
+        type: string
   headers:
     Location:
       description: URI of the created or accepted resource
+      schema:
+        type: string
+    ETag:
+      description: Resource version weak validator
       schema:
         type: string
   responses:
     BadRequest:
       description: Invalid argument
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: '../common/error.schema.json'
+            $ref: '../common/problem.schema.json'
     Unauthenticated:
       description: Unauthenticated
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: '../common/error.schema.json'
+            $ref: '../common/problem.schema.json'
     Forbidden:
       description: Permission denied
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../common/problem.schema.json'
+    NotFound:
+      description: Resource not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../common/problem.schema.json'
+    Conflict:
+      description: Resource conflict
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../common/problem.schema.json'
+    IdempotencyConflict:
+      description: Idempotency key reused with a different request body
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../common/problem.schema.json'
+    NotImplemented:
+      description: Not implemented
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../common/problem.schema.json'
+    NotModified:
+      description: Not modified
+      headers:
+        ETag:
+          $ref: '#/components/headers/ETag'
+    McpBadRequest:
+      description: Invalid argument
       content:
         application/json:
           schema:
             $ref: '../common/error.schema.json'
-    NotFound:
+    McpNotFound:
       description: Resource not found
       content:
         application/json:
           schema:
             $ref: '../common/error.schema.json'
-    Conflict:
-      description: Resource conflict
+    McpNotImplemented:
+      description: Not implemented
       content:
         application/json:
           schema:
             $ref: '../common/error.schema.json'
-    NotImplemented:
-      description: Not implemented
+    McpUpstreamError:
+      description: Upstream error
+      content:
+        application/json:
+          schema:
+            $ref: '../common/error.schema.json'
+    McpTimeout:
+      description: Upstream timeout
       content:
         application/json:
           schema:
@@ -883,15 +972,15 @@ components:
     UpstreamError:
       description: Upstream error
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: '../common/error.schema.json'
+            $ref: '../common/problem.schema.json'
     Timeout:
       description: Upstream timeout
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: '../common/error.schema.json'
+            $ref: '../common/problem.schema.json'
   schemas:
     Health:
       type: object

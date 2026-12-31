@@ -115,7 +115,7 @@ public class ProjectController {
               return projectService.get(userId, projectId);
             })
         .subscribeOn(Schedulers.boundedElastic())
-        .map(ResponseEntity::ok);
+        .map(project -> ResponseEntity.ok().eTag(etag(project)).body(project));
   }
 
   /**
@@ -126,7 +126,7 @@ public class ProjectController {
    * @param exchange 当前请求响应交换对象
    * @return 200 更新后的项目
    */
-  @PatchMapping("/{projectId}")
+  @PatchMapping(value = "/{projectId}", consumes = "application/merge-patch+json")
   public Mono<ResponseEntity<ProjectDto>> update(
       @PathVariable long projectId,
       @Valid @RequestBody ProjectUpdateDto request,
@@ -161,6 +161,26 @@ public class ProjectController {
             })
         .subscribeOn(Schedulers.boundedElastic())
         .then(Mono.just(ResponseEntity.noContent().build()));
+  }
+
+  /**
+   * 计算项目资源的弱 ETag 校验器。
+   *
+   * @param project 项目响应载体
+   * @return 形如 {@code W/"..."} 的弱 ETag 值
+   */
+  private static String etag(ProjectDto project) {
+    String source =
+        project.id()
+            + ':'
+            + project.name()
+            + ':'
+            + project.teamId()
+            + ':'
+            + project.repoUrl()
+            + ':'
+            + project.createdAt();
+    return "W/\"" + Integer.toHexString(source.hashCode()) + "\"";
   }
 
   /**

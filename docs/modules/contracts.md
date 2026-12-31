@@ -1,7 +1,7 @@
 # contracts 模块文档
 
 > 对应代码目录：`contracts/`
-> 最后核对日期：2026-12-30
+> 最后核对日期：2026-12-31
 
 ## 1. 模块定位与职责边界
 
@@ -16,7 +16,8 @@
 ```text
 contracts/
 ├── common/
-│   ├── error.schema.json               # ErrorDto 结构，code 枚举 16 项，additionalProperties=false
+│   ├── error.schema.json               # MCP ErrorDto 结构，code 枚举 19 项，additionalProperties=false
+│   ├── problem.schema.json             # HTTP ProblemDto 结构（RFC 9457），code 枚举 19 项
 │   ├── log.schema.json                 # 统一 JSON 日志结构，level 四级、service 六值
 │   └── examples/
 │       ├── errors.json                 # 错误码全覆盖样例
@@ -48,7 +49,7 @@ contracts/
 │   ├── examples/                       # 六类事件样例
 │   └── asyncapi.yaml                   # AsyncAPI 3.0.0，频道 events.stream
 └── http/
-    └── openapi.yaml                    # OpenAPI 3.1.x，servers 含 http://localhost:8080
+    └── openapi.yaml                    # OpenAPI 3.1.2，servers 含 http://localhost:8080
 ```
 
 ## 3. 关键入口与处理流程
@@ -56,7 +57,7 @@ contracts/
 - 校验入口：`uv run --package wcow-repo-tools wcow-tools check-contracts`，依次校验工具、错误、事件、日志、AsyncAPI、OpenAPI 六类规则，失败时 stderr 输出错误并返回 1。
 - 生成入口：`uv run --package wcow-repo-tools wcow-tools generate-stubs` 由 `contracts/mcp/tools/*.json` 生成四份工具清单（Go、Python、Rust 工具规格与 Java 网关工具目录 + `llm_chat` 描述符）；`--check` 只校验一致性不写盘。
 - 工具契约规则：文件名必须等于 `name`，工具名全局唯一，`service` 仅允许 `mcp-code`、`mcp-intel`、`mcp-sandbox`、`gateway`。
-- OpenAPI 规则：路径必须以 `/api/v1` 开头（`/mcp` 前缀除外），资源段小写 kebab-case 且使用复数（`current`、`health` 例外），静态资源段最多两层，禁止动词段；POST 需声明 201/202 且带 `Location` 头，DELETE 需声明 204/202，4xx/5xx 响应必须引用 `common/error.schema.json`，每个操作必须有 `operationId`、`tags`、`summary`、2xx 与 501 响应。
+- OpenAPI 规则：路径必须以 `/api/v1` 开头（`/mcp` 前缀除外），资源段小写 kebab-case 且使用复数（`current`、`health` 例外），静态资源段最多两层，禁止动词段；POST 需声明 201/202 且带 `Location` 头，DELETE 需声明 204/202，`/api/v1/**` 的 4xx/5xx 响应必须引用 `common/problem.schema.json` 且 `/mcp/**` 必须引用 `common/error.schema.json`，PATCH 请求体媒体类型必须为 `application/merge-patch+json`，单资源详情 GET 必须声明 304 与 ETag 响应头，携带 `Idempotency-Key` 的 POST 必须声明 422 响应，每个操作必须有 `operationId`、`tags`、`summary`、2xx 与 501 响应。
 
 ## 4. 配置项与环境变量
 
@@ -72,7 +73,8 @@ contracts/
 
 ## 6. 对外契约与接口
 
-- 错误结构 `ErrorDto`：必填 `code`、`message`、`traceId`、`retryable`，可选 `details`；`code` 枚举与 `ErrorCode.java` 一致（16 项）。
+- MCP 错误结构 `ErrorDto`：必填 `code`、`message`、`traceId`、`retryable`，可选 `details`；`code` 枚举与 `ErrorCode.java`、`contracts.py` `ERROR_CODES` 一致（19 项）。
+- HTTP 错误结构 `ProblemDto`：必含 `type`、`title`、`status`、`detail`、`instance`，扩展成员 `code`、`traceId`、`retryable`、`details`；`type` 为 `https://wcow.local/errors/{kebab-case-code}`，媒体类型 `application/problem+json`。
 - 日志结构：必填 `timestamp`、`level`、`service`、`message`；可选 `logger`、成对的 `traceId`+`step`、`error`；禁止 `env` 字段；`service` 枚举 6 个业务服务。
 - MCP 工具：12 个描述符按服务分组——`mcp-code` 6 个、`mcp-intel` 3 个、`mcp-sandbox` 2 个、`gateway` 1 个（`llm_chat`）。
 - 事件：六类 `task.started`、`agent.lifecycle`、`tool.called`、`tool.returned`、`human.waiting`、`task.finished`，信封携带 `schemaVersion` 与单调递增 `seq`。
@@ -98,7 +100,7 @@ uv run --package wcow-repo-tools pytest tools/repo-tools/tests
 ## 9. 变更注意事项
 
 - 契约冻结后变更必须递增 `schemaVersion`，执行 `wcow-tools generate-stubs` 重新生成四份工具清单，并同步更新各服务契约测试与 `docs/contract-spec.md`。
-- `error.schema.json` 设置 `additionalProperties: false`，新增字段需同步 schema、示例、Java `ErrorDto` 与 `contracts.py`。
+- `error.schema.json` 与 `problem.schema.json` 设置 `additionalProperties: false`，新增字段或错误码需同步两份 schema、示例、Java `ErrorDto`/`ProblemDto`/`ErrorCode` 与 `contracts.py`。
 - 新增日志 service 需同步 `log.schema.json`、日志样例、`vector.yaml` 的 `allowed` 白名单、`contracts.py` 的 `LOG_SERVICES` 与 `docs/logging-spec.md`。
 - 新增工具需保证文件名与 `name` 一致，并更新工具数量相关断言（`smoke.py` 的 6/3/2 基线）。
 

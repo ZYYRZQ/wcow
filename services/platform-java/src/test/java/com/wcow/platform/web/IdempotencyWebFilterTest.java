@@ -2,7 +2,10 @@ package com.wcow.platform.web;
 
 import com.wcow.platform.feature.team.dto.TeamDto;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -11,16 +14,19 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@link IdempotencyWebFilter} 的单元测试。
  *
- * <p>覆盖同 Idempotency-Key 重复 POST 返回首次状态码、Location 与响应体，以及非法 key 返回 400。
+ * <p>覆盖同 Idempotency-Key 重复 POST 返回首次状态码、Location 与响应体，重放响应带 {@code Idempotency-Replayed: true}
+ * 头，同键不同请求体返回 422，以及非法 key 返回 400。
  */
 class IdempotencyWebFilterTest {
 
@@ -31,15 +37,12 @@ class IdempotencyWebFilterTest {
    * 构建模拟 Redis 存储与过滤器测试客户端。
    *
    * @param controller 测试控制器
-   * @param store 模拟 Redis 存储
    * @param valueOperations Redis 字符串操作 mock
    * @return WebTestClient 实例
    */
   @SuppressWarnings("unchecked")
   private WebTestClient client(
-      TestController controller,
-      Map<String, String> store,
-      ValueOperations<String, String> valueOperations) {
+      TestController controller, ValueOperations<String, String> valueOperations) {
     StringRedisTemplate redisTemplate = Mockito.mock(StringRedisTemplate.class);
     Mockito.when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     return WebTestClient.bindToController(controller)
@@ -68,20 +71,36 @@ class IdempotencyWebFilterTest {
     return valueOperations;
   }
 
-  /** D1：同 Idempotency-Key 重复 POST 创建团队返回首次响应体与 Location。 */
+  /**
+   * 计算请求体的 SHA-256 十六进制哈希。
+   *
+   * @param text 请求体文本
+   * @return 64 位小写十六进制哈希
+   * @throws Exception JDK 缺少 SHA-256 算法
+   */
+  private static String sha256(String text) throws Exception {
+    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  /** D1/T4：同 Idempotency-Key 且请求体一致的重复 POST 返回首次响应并标记重放。 */
   @Test
   void duplicatePostReplaysFirstResponse() {
     Map<String, String> store = new ConcurrentHashMap<>();
     ValueOperations<String, String> valueOperations = mockValueOperations(store);
     TestController controller = new TestController();
-    WebTestClient client = client(controller, store, valueOperations);
+    WebTestClient client = client(controller, valueOperations);
     client
         .post()
         .uri("/api/v1/teams")
         .header("Idempotency-Key", "key-1")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"team\"}")
         .exchange()
         .expectStatus()
         .isCreated()
+        .expectHeader()
+        .doesNotExist("Idempotency-Replayed")
         .expectHeader()
         .valueEquals("Location", "/api/v1/teams/1")
         .expectBody()
@@ -91,9 +110,13 @@ class IdempotencyWebFilterTest {
         .post()
         .uri("/api/v1/teams")
         .header("Idempotency-Key", "key-1")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"team\"}")
         .exchange()
         .expectStatus()
         .isCreated()
+        .expectHeader()
+        .valueEquals("Idempotency-Replayed", "true")
         .expectHeader()
         .valueEquals("Location", "/api/v1/teams/1")
         .expectBody()
@@ -103,20 +126,84 @@ class IdempotencyWebFilterTest {
     Assertions.assertTrue(store.containsKey("wcow:idem:key-1"));
   }
 
-  /** D2：Idempotency-Key 含非法字符返回 400。 */
+  /** T3：同 Idempotency-Key 不同请求体返回 422 IDEMPOTENCY_CONFLICT 问题详情。 */
+  @Test
+  void sameKeyDifferentBodyReturnsConflict() {
+    Map<String, String> store = new ConcurrentHashMap<>();
+    ValueOperations<String, String> valueOperations = mockValueOperations(store);
+    TestController controller = new TestController();
+    WebTestClient client = client(controller, valueOperations);
+    client
+        .post()
+        .uri("/api/v1/teams")
+        .header("Idempotency-Key", "key-conflict")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"team\"}")
+        .exchange()
+        .expectStatus()
+        .isCreated();
+    client
+        .post()
+        .uri("/api/v1/teams")
+        .header("Idempotency-Key", "key-conflict")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"other\"}")
+        .exchange()
+        .expectStatus()
+        .isEqualTo(422)
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("IDEMPOTENCY_CONFLICT")
+        .jsonPath("$.type")
+        .isEqualTo("https://wcow.local/errors/idempotency-conflict");
+    Assertions.assertEquals(1, controller.counter.get());
+  }
+
+  /** T5：首次携带合法幂等键请求无重放头，缓存记录请求体 SHA-256 哈希。 */
+  @Test
+  void firstRequestCachesRequestBodyHash() throws Exception {
+    Map<String, String> store = new ConcurrentHashMap<>();
+    ValueOperations<String, String> valueOperations = mockValueOperations(store);
+    TestController controller = new TestController();
+    WebTestClient client = client(controller, valueOperations);
+    client
+        .post()
+        .uri("/api/v1/teams")
+        .header("Idempotency-Key", "key-hash")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"team\"}")
+        .exchange()
+        .expectStatus()
+        .isCreated()
+        .expectHeader()
+        .doesNotExist("Idempotency-Replayed");
+    String cached = store.get("wcow:idem:key-hash");
+    Assertions.assertNotNull(cached);
+    Map<?, ?> cache = mapper.readValue(cached, Map.class);
+    Assertions.assertEquals(sha256("{\"name\":\"team\"}"), cache.get("requestHash"));
+    Assertions.assertEquals(1, controller.counter.get());
+  }
+
+  /** D2：Idempotency-Key 含非法字符返回 400 问题详情。 */
   @Test
   void invalidIdempotencyKeyReturnsBadRequest() {
     Map<String, String> store = new ConcurrentHashMap<>();
     ValueOperations<String, String> valueOperations = mockValueOperations(store);
     TestController controller = new TestController();
-    WebTestClient client = client(controller, store, valueOperations);
+    WebTestClient client = client(controller, valueOperations);
     client
         .post()
         .uri("/api/v1/teams")
         .header("Idempotency-Key", "bad key!")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{}")
         .exchange()
         .expectStatus()
         .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("INVALID_ARGUMENT");
@@ -134,10 +221,11 @@ class IdempotencyWebFilterTest {
     /**
      * 创建团队测试端点。
      *
+     * @param body 请求体
      * @return 201 与固定团队载体
      */
     @PostMapping("/api/v1/teams")
-    ResponseEntity<TeamDto> create() {
+    ResponseEntity<TeamDto> create(@RequestBody String body) {
       counter.incrementAndGet();
       return ResponseEntity.created(URI.create("/api/v1/teams/1"))
           .body(new TeamDto("1", "team", "2026-12-31T00:00:00Z"));

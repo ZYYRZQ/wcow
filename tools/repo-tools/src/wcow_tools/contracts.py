@@ -70,6 +70,9 @@ ERROR_CODES: dict[str, tuple[int, bool]] = {
     "PERMISSION_DENIED": (403, False),
     "NOT_FOUND": (404, False),
     "CONFLICT": (409, False),
+    "METHOD_NOT_ALLOWED": (405, False),
+    "UNSUPPORTED_MEDIA_TYPE": (415, False),
+    "IDEMPOTENCY_CONFLICT": (422, False),
     "RATE_LIMITED": (429, True),
     "INTERNAL": (500, False),
     "NOT_IMPLEMENTED": (501, False),
@@ -116,8 +119,14 @@ VERB_SEGMENTS = {
 # 允许使用单数形式的特殊资源段
 ALLOWED_SINGLETON_SEGMENTS = {"current", "health"}
 
-# 错误响应必须引用的公共错误 schema 相对路径后缀
+# MCP 错误响应必须引用的公共错误 schema 相对路径后缀
 ERROR_SCHEMA_SUFFIX = "common/error.schema.json"
+
+# HTTP 错误响应必须引用的 problem schema 相对路径后缀
+PROBLEM_SCHEMA_SUFFIX = "common/problem.schema.json"
+
+# PATCH 局部更新唯一允许的请求体媒体类型
+MERGE_PATCH_MEDIA_TYPE = "application/merge-patch+json"
 
 # Apifox 目录分层规则：<服务目录名>/<feature 目录名>，至少两级，每段小写 kebab-case
 _APIFOX_FOLDER_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)+$")
@@ -213,15 +222,135 @@ def _response_schema_refs(openapi: dict[str, Any], response: Any) -> list[str]:
     return refs
 
 
-def _is_error_schema_ref(ref: str) -> bool:
-    """判断 schema 引用是否指向公共错误 schema。
+def _is_error_schema_ref(ref: str, suffix: str) -> bool:
+    """判断 schema 引用是否指向指定的公共错误 schema。
 
     参数：
         ref: schema 引用字符串。
+        suffix: 目标 schema 相对路径后缀。
     返回：
-        规范化路径后以 ``common/error.schema.json`` 结尾时返回 True。
+        规范化路径后以指定后缀结尾时返回 True。
     """
-    return ref.replace("\\", "/").endswith(ERROR_SCHEMA_SUFFIX)
+    return ref.replace("\\", "/").endswith(suffix)
+
+
+def _resolve_response(openapi: dict[str, Any], response: Any) -> Any:
+    """解析响应对象中的本地 ``$ref`` 引用。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象。
+        response: 响应定义，可能是内联对象或 ``$ref`` 引用。
+    返回：
+        解析后的响应对象；无法解析时返回 None。
+    """
+    if isinstance(response, dict) and "$ref" in response:
+        return _resolve_local_ref(openapi, str(response["$ref"]))
+    return response
+
+
+def _check_error_responses(
+    openapi: dict[str, Any],
+    path: str,
+    method: str,
+    responses: dict[str, Any],
+    suffix: str,
+) -> list[str]:
+    """校验 4xx 与 5xx 响应是否引用指定错误 schema。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象，用于解析响应 ``$ref``。
+        path: 操作所属路径。
+        method: 小写 HTTP 方法名。
+        responses: 操作的 responses 对象。
+        suffix: 必须引用的错误 schema 相对路径后缀。
+    返回：
+        错误响应引用不符合要求时产生的错误消息列表。
+    """
+    errors: list[str] = []
+    for key in sorted(str(k) for k in responses):
+        # 仅检查 4xx / 5xx 错误响应
+        if not key or key[0] not in "45":
+            continue
+        refs = _response_schema_refs(openapi, responses.get(key))
+        if not any(_is_error_schema_ref(ref, suffix) for ref in refs):
+            errors.append(f"paths {path} {method} {key}: response must reference {suffix}")
+    return errors
+
+
+def _request_body_content(
+    openapi: dict[str, Any], operation: dict[str, Any]
+) -> dict[str, Any]:
+    """解析操作请求体中的 content 映射。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象，用于解析请求体 ``$ref``。
+        operation: 操作定义对象。
+    返回：
+        content 映射；缺失或格式非法时返回空字典。
+    """
+    request_body = operation.get("requestBody")
+    if isinstance(request_body, dict) and "$ref" in request_body:
+        request_body = _resolve_local_ref(openapi, str(request_body["$ref"]))
+    if not isinstance(request_body, dict):
+        return {}
+    content = request_body.get("content")
+    return content if isinstance(content, dict) else {}
+
+
+def _has_idempotency_key(openapi: dict[str, Any], operation: dict[str, Any]) -> bool:
+    """判断操作是否声明了 Idempotency-Key 请求头参数。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象，用于解析参数 ``$ref``。
+        operation: 操作定义对象。
+    返回：
+        存在名称恰为 Idempotency-Key 的参数时返回 True。
+    """
+    parameters = operation.get("parameters") or []
+    if not isinstance(parameters, list):
+        return False
+    for parameter in parameters:
+        if isinstance(parameter, dict) and "$ref" in parameter:
+            parameter = _resolve_local_ref(openapi, str(parameter["$ref"]))
+        if isinstance(parameter, dict) and parameter.get("name") == "Idempotency-Key":
+            return True
+    return False
+
+
+def _is_detail_path(path: str) -> bool:
+    """判断路径是否为单资源详情路径，即最后一个路径段是路径参数。
+
+    参数：
+        path: OpenAPI 中的路径字符串。
+    返回：
+        末段为 ``{param}`` 形式时返回 True。
+    """
+    last_segment = path.rstrip("/").rsplit("/", 1)[-1]
+    return last_segment.startswith("{") and last_segment.endswith("}")
+
+
+def _check_detail_get_cache(
+    openapi: dict[str, Any], path: str, responses: dict[str, Any]
+) -> list[str]:
+    """校验单资源详情 GET 是否声明 304 响应与 ETag 响应头。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象，用于解析响应 ``$ref``。
+        path: 操作所属路径。
+        responses: 操作的 responses 对象。
+    返回：
+        缺少 304 响应或 ETag 响应头时产生的错误消息列表。
+    """
+    errors: list[str] = []
+    keys = {str(key) for key in responses}
+    if "304" not in keys:
+        errors.append(f"paths {path} get: detail GET must declare 304 response")
+        return errors
+    response = _resolve_response(openapi, responses.get("304"))
+    headers = response.get("headers") if isinstance(response, dict) else None
+    if not isinstance(headers, dict) or "ETag" not in headers:
+        errors.append(f"paths {path} get: 304 response must declare ETag header")
+    return errors
 
 
 def _check_path(path: str) -> list[str]:
@@ -276,16 +405,29 @@ def _check_operation(
         该操作违反规范产生的错误消息列表。
     """
     errors: list[str] = []
-    # MCP 协议端点不纳入 RESTful 规范约束
-    if path.startswith("/mcp"):
-        return errors
     responses = operation.get("responses") or {}
     if not isinstance(responses, dict):
         return [f"paths {path} {method}: responses must be an object"]
+    # MCP 协议端点不纳入 RESTful 规范约束，但错误响应仍必须引用 MCP 错误 schema
+    if path.startswith("/mcp"):
+        return _check_error_responses(openapi, path, method, responses, ERROR_SCHEMA_SUFFIX)
     keys = {str(key) for key in responses}
     if method == "get" and "requestBody" in operation:
         errors.append(f"paths {path} get: requestBody is not allowed")
+    if method == "get" and _is_detail_path(path):
+        errors.extend(_check_detail_get_cache(openapi, path, responses))
+    if method == "patch":
+        content = _request_body_content(openapi, operation)
+        if set(content.keys()) != {MERGE_PATCH_MEDIA_TYPE}:
+            errors.append(
+                f"paths {path} patch: requestBody media type must be {MERGE_PATCH_MEDIA_TYPE}"
+            )
     if method == "post":
+        # 携带 Idempotency-Key 的创建类 POST 必须声明 422 幂等冲突响应
+        if _has_idempotency_key(openapi, operation) and "422" not in keys:
+            errors.append(
+                f"paths {path} post: Idempotency-Key operation must declare 422 response"
+            )
         # POST 创建类操作必须声明 201 或 202，并携带 Location 响应头
         created = [status_code for status_code in ("201", "202") if status_code in keys]
         if not created:
@@ -293,9 +435,7 @@ def _check_operation(
         else:
             has_location = False
             for status_code in created:
-                response = responses.get(status_code)
-                if isinstance(response, dict) and "$ref" in response:
-                    response = _resolve_local_ref(openapi, str(response["$ref"]))
+                response = _resolve_response(openapi, responses.get(status_code))
                 if isinstance(response, dict):
                     headers = response.get("headers") or {}
                     if isinstance(headers, dict) and "Location" in headers:
@@ -305,16 +445,9 @@ def _check_operation(
     if method == "delete":
         if "204" not in keys and "202" not in keys:
             errors.append(f"paths {path} delete: must declare 204 or 202 response")
-    for key in sorted(keys):
-        # 仅检查 4xx / 5xx 错误响应
-        if not key or key[0] not in "45":
-            continue
-        response = responses.get(key)
-        refs = _response_schema_refs(openapi, response)
-        if not any(_is_error_schema_ref(ref) for ref in refs):
-            errors.append(
-                f"paths {path} {method} {key}: response must reference {ERROR_SCHEMA_SUFFIX}"
-            )
+    errors.extend(
+        _check_error_responses(openapi, path, method, responses, PROBLEM_SCHEMA_SUFFIX)
+    )
     return errors
 
 

@@ -55,7 +55,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 - 入口解析：`X-Trace-Id` 去除首尾空白后为空则生成去除连字符的 UUID v4（32 位十六进制）；`X-Trace-Step` 解析失败、为空、为 0、为负数或超出 long 范围时归一为 1。
 - 上下文绑定：Web/HTTP 服务在请求进入时绑定追踪上下文，响应头回写同值 `X-Trace-Id`、`X-Trace-Step`；请求结束清理上下文。
 - 下游传播：`platform-app` 调用上游 MCP 服务时透传 `X-Trace-Id`，并将 `X-Trace-Step` 设为当前 step + 1。
-- 错误响应：`ErrorDto.traceId` 与当前请求 `traceId` 一致；平台异常处理器优先读取请求上下文，缺失时兜底生成去除连字符的 UUID 与 step=1。
+- 错误响应：HTTP `ProblemDto.traceId` 与 MCP `ErrorDto.traceId` 均与当前请求 `traceId` 一致；平台异常处理器优先读取请求上下文，缺失时兜底生成去除连字符的 UUID 与 step=1。
 - 访问日志：固定消息格式 `request completed method=<METHOD> path=<PATH> status=<STATUS> durationMs=<MS>`；状态码 `>=500` 记 ERROR，`400-499` 记 WARN，其余记 INFO。
 - 健康检查请求：`platform-app` 的 `/api/v1/health`、`/actuator/health`，`orchestrator` 的 `/health`，`mcp-intel`、`mcp-code`、`mcp-sandbox` 的 `/healthz` 在状态码小于 400 时不输出访问日志，避免容器探针日志噪声；异常状态仍保留访问日志。
 - 错误日志：未捕获异常与上游错误使用带 `error` 对象的 ERROR 日志，且带当前 `traceId` 与 `step`。
@@ -72,7 +72,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 | 日志配置 | `services/platform-java/src/main/resources/log4j2-spring.yaml` | Console Appender 使用 `JsonLogLayout service="platform-app"`；插件注册由 `log4j-core` annotationProcessor 生成，不使用 `packages` 扫描 |
 | 追踪过滤器 | `services/platform-java/src/main/java/com/wcow/platform/web/TraceContextWebFilter.java` | 最高优先级 WebFilter，解析/生成追踪上下文，写 exchange 属性与响应头，`doFinally` 记录访问日志 |
 | 日志上下文助手 | `services/platform-java/src/main/java/com/wcow/platform/logging/TraceContextLog.java` | Reactor 回调中显式 put/clear ThreadContext，避免线程切换丢上下文 |
-| 异常处理 | `services/platform-java/src/main/java/com/wcow/platform/web/PlatformExceptionHandler.java` | 统一异常处理，从请求上下文回填 `ErrorDto.traceId`；4xx 不额外记录 ERROR，5xx 与未预期异常记录带 traceId、step、error 的 ERROR 日志 |
+| 异常处理 | `services/platform-java/src/main/java/com/wcow/platform/web/PlatformExceptionHandler.java` | 统一异常处理，从请求上下文回填 `ProblemDto.traceId`；4xx 不额外记录 ERROR，5xx 与未预期异常记录带 traceId、step、error 的 ERROR 日志 |
 | 代理转发 | `services/platform-java/src/main/java/com/wcow/platform/gateway/proxy/McpProxyClient.java` | 转发上游时附加 `X-Trace-Id` 与 `step + 1` |
 | 代理控制器 | `services/platform-java/src/main/java/com/wcow/platform/gateway/proxy/McpProxyController.java` | 读取 exchange 追踪上下文，错误响应与错误日志使用同 traceId |
 | 错误归一 | `services/platform-java/src/main/java/com/wcow/platform/gateway/error/McpErrorNormalizer.java` | 全部归一化方法接收 traceId，禁止内部随机生成 |

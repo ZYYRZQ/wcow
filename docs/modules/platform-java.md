@@ -7,7 +7,7 @@
 
 `platform-java` 是合并后的单一 Gradle 项目、单一 Spring Boot 服务、单一 JAR、单一进程与单一端口 8080，服务名保留 `platform-app`，统一使用 Spring WebFlux（响应式栈，移除 Spring MVC）。
 
-- 负责：`/api/v1/health` 健康检查、请求级 traceId/step 解析与响应头回写、异常到 `ErrorDto` 的统一映射、统一 JSON 日志输出、`/mcp/{service}` 代理转发与 SSE 载荷提取、MCP 协议版本校验（`2025-11-25`）、上游错误归一化、`/mcp/llm` 协议桩；S3 新增单账号注册登录、JWT 签发刷新、单点会话、团队 CRUD、邀请码生成加入、成员移除、项目 CRUD 与仓库绑定、双角色判定（`isCreator` / `isMember`）、POST 幂等重放。
+- 负责：`/api/v1/health` 健康检查、请求级 traceId/step 解析与响应头回写、HTTP 异常到 `ProblemDto`（RFC 9457）的统一映射、统一 JSON 日志输出、`/mcp/{service}` 代理转发与 SSE 载荷提取、MCP 协议版本校验（`2025-11-25`）、上游错误归一化、`/mcp/llm` 协议桩；S3 新增单账号注册登录、JWT 签发刷新、单点会话、团队 CRUD、邀请码生成加入、成员移除、项目 CRUD 与仓库绑定、双角色判定（`isCreator` / `isMember`）、POST 幂等重放（请求体哈希冲突 422 与重放标记头）、详情 ETag/304 条件请求、未实现业务路径 501 占位。
 - 不负责：业务编排（在 `orchestrator`）、MCP 工具真实实现（三服务当前为 stub）、模型真实调用（`llm_chat` 返回 `NOT_IMPLEMENTED`）、任务与事件持久化（S5 及以后）。
 - 边界：源码树划分为 `com.wcow.platform.common`、`com.wcow.platform.config`、`com.wcow.platform.feature`、`com.wcow.platform.gateway`、`com.wcow.platform.logging`、`com.wcow.platform.web` 与根包启动类；`common..`、`config..` 不依赖 `feature..` 与 `gateway..`，`feature` 各模块只允许依赖其他模块的 `api` 包（`auth→user.api`、`team→project.api`、`project→team.api`），`gateway..` 不依赖 `feature..` 与 `config..`，`web..` 与 `logging..` 只依赖 `common..`、Spring（含 Spring Data Redis）与 Log4j2。
 
@@ -27,7 +27,7 @@ platform-java/
     │   │   ├── common/
     │   │   │   ├── context/SubjectContext.java     # 请求级登录用户上下文
     │   │   │   ├── dto/PageDto.java               # 通用分页载体 total/totalPages 字符串化
-    │   │   │   ├── error/{ErrorCode.java,ErrorDto.java,PlatformException.java}
+    │   │   │   ├── error/{ErrorCode.java,ErrorDto.java,ProblemDto.java,PlatformException.java}
     │   │   │   ├── logging/LogLevelResolver.java
     │   │   │   ├── trace/{TraceConstant.java,TraceContextDto.java}
     │   │   │   └── util/BcryptUtil.java            # BCrypt 密码哈希工具
@@ -52,7 +52,7 @@ platform-java/
     │   │   │   ├── llm/LlmToolController.java
     │   │   │   └── proxy/{McpProtocolConstant.java,McpProxyClient.java,McpProxyController.java,ProxyResult.java}
     │   │   ├── logging/{JsonLogLayout.java,TraceContextLog.java}
-    │   │   └── web/{TraceContextWebFilter.java,PlatformExceptionHandler.java,IdempotencyWebFilter.java}
+    │   │   └── web/{TraceContextWebFilter.java,PlatformExceptionHandler.java,IdempotencyWebFilter.java,NotImplementedStubController.java}
     │   └── resources/
     │       ├── application.yml                    # 端口 8080、关闭 banner、数据源、Redis、JWT、上游地址、仅暴露 health
     │       └── log4j2-spring.yaml                 # Root 级别引用 wcow.log.level，Console 使用 JsonLogLayout
@@ -63,10 +63,10 @@ platform-java/
         ├── feature/health/HealthControllerTest.java
         ├── feature/auth/{AuthFlowIntegrationTest.java,JwtUtilTest.java,SessionServiceTest.java,AuthWebFilterTest.java}
         ├── feature/user/{UserServiceTest.java,UserControllerTest.java}
-        ├── feature/team/{TeamServiceTest.java,InviteServiceTest.java}
+        ├── feature/team/{TeamServiceTest.java,InviteServiceTest.java,TeamControllerTest.java}
         ├── feature/project/{ProjectServiceTest.java,ProjectControllerTest.java}
         ├── logging/JsonLogLayoutTest.java
-        ├── web/{TraceContextWebFilterTest.java,PlatformExceptionHandlerTest.java,IdempotencyWebFilterTest.java}
+        ├── web/{TraceContextWebFilterTest.java,PlatformExceptionHandlerTest.java,IdempotencyWebFilterTest.java,NotImplementedStubControllerTest.java}
         ├── gateway/{McpProxyControllerTest.java,LlmToolControllerTest.java,McpProxyClientTest.java,McpErrorNormalizerTest.java}
         └── support/LogCapture.java                # 测试用日志捕获器，service 固定 platform-app
 ```
@@ -75,13 +75,14 @@ platform-java/
 
 - 启动入口 `PlatformApplication.main`：读取 `WCOW_LOG_LEVEL` 原始值，调用 `LogLevelResolver.apply()` 写入系统属性 `wcow.log.level`；创建 `SpringApplication` 并注册监听 `ApplicationEnvironmentPreparedEvent` 的启动日志监听器，在日志系统初始化后执行，非法值先输出 WARN（提示回退 INFO），再输出 INFO 日志“日志级别已生效: `<级别>`”，随后调用 `application.run`。
 - 请求流程：`TraceContextWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE)`）读取 `X-Trace-Id`（缺失或空白生成去连字符 32 位 UUID）与 `X-Trace-Step`（缺失、非法或小于 1 归一为 1），写入 exchange 属性 `wcow.traceContext` 与响应头；`doFinally` 按状态码记录访问日志（`request completed method=... path=... status=... durationMs=...`）；`/api/v1/health` 与 `/actuator/health` 状态码小于 400 时不输出访问日志。
-- 幂等流程：`IdempotencyWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE + 5)`）仅拦截携带 `Idempotency-Key` 的 POST，校验 key 长度 1 到 64 且仅含 `[A-Za-z0-9_-]`；命中 `wcow:idem:{key}` 时按缓存 JSON 重放首次状态码、Location 与响应体；未命中时用 `ServerHttpResponseDecorator` 捕获响应并在状态码小于 500 时写入缓存（TTL 24 小时），写缓存失败仅记 ERROR 日志不影响本次响应。
+- 幂等流程：`IdempotencyWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE + 5)`）仅拦截携带 `Idempotency-Key` 的 POST，校验 key 长度 1 到 64 且仅含 `[A-Za-z0-9_-]`；读取请求体计算 SHA-256 哈希并通过请求装饰器回放给下游，命中 `wcow:idem:{key}` 时同哈希按缓存 JSON 重放首次状态码、Location、内容类型与响应体并追加 `Idempotency-Replayed: true` 响应头，不同哈希返回 422 `IDEMPOTENCY_CONFLICT`；未命中时用 `ServerHttpResponseDecorator` 捕获响应并在状态码小于 500 时写入缓存（含请求哈希与内容类型，TTL 24 小时），写缓存失败仅记 ERROR 日志不影响本次响应；错误响应统一为 `ProblemDto`。
 - 鉴权流程：`AuthWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE + 10)`）按 `AuthPaths` 白名单放行 `/api/v1/health`、`/actuator/health`、`/mcp/**`、`POST /api/v1/users`、`POST /api/v1/sessions`、`PATCH /api/v1/sessions/current`；白名单携带 Authorization 时仅做忽略过期的签名解析写入 `SubjectContext`，失败只记 DEBUG；受保护请求提取 Authorization（兼容 `Bearer ` 大小写不敏感与裸 token），调用 `SessionService#auth` 校验令牌签名、过期时间与 Redis 会话版本，通过后写入 `SubjectContext.ATTRIBUTE_USER_ID`，失败由过滤器直接写 401/500 的 `ErrorDto`。
 - 会话流程：`SessionService#generate` 以 `AtomicLong` 生成单调递增版本号并写入 `wcow:session:ver:{userId}`（TTL 7 天），用同一版本号签发 access/refresh；`auth` 要求令牌 `ver` 等于 Redis 当前版本；`refresh` 首次轮换版本并写 `wcow:session:replay:{userId}:{oldVersion}`（TTL 10 秒），版本不一致时 replay 命中且等于当前版本才幂等补发；`logout` 宽松解析 refresh 失败再解析 access，推进版本号使全部旧令牌失效；单账号再次登录直接覆盖版本号，实现单点登录。
 - 注册登录流程：`UserService#create` 邮箱与 displayName 去空白转小写，BCrypt（强度 12）哈希后写入 `users`，PG 23505 映射 409；`UserService#authenticate` 校验邮箱密码后由 `SessionController#create` 签发会话，`PATCH /api/v1/sessions/current` 刷新，`DELETE /api/v1/sessions/current` 登出。
 - 团队与邀请流程：`TeamService` 负责团队 CRUD、`isCreator` 与 `isMember`；`isMember` 读取版本号（缺省 1）并检查 `wcow:team:members:{teamId}:v{version}`，未命中时回查创建者与 `team_members` 回填集合并 EXPIRE 600 秒；`removeMember` 删除成员后 INCR 版本号使旧缓存失效；`InviteService` 生成 8 位免混淆邀请码（`SecureRandom`，字符集去除 I、O、0、1），`SET NX EX` 写入 `wcow:invite:{code}`，加入成功后删除邀请码。
 - 项目流程：`ProjectController` 在创建、详情、更新、删除前调用 `ITeamService#isMember` 执行团队权限判定，非成员返回 403；`ProjectService` 负责创建、分页、详情、局部更新与删除，`repoUrl` 去空白，空串转 null，全空白 400，非空值重复（23505）返回 409；删除在事务内按 `secrets` → `tasks` → `projects` 顺序清理，`audit_logs` 与 `events` 保留；团队删除时 `TeamService#delete` 调用 `IProjectService#deleteByTeamId` 在同一事务内清理全部项目。
-- 异常流程：`PlatformExceptionHandler` 处理 `PlatformException`（按 `ErrorCode` 映射状态码与 `retryable`，5xx 记录 ERROR、4xx 不额外记录）、`ResponseStatusException`（404 归一 `NOT_FOUND`，其余状态原样返回空响应体）、`WebExchangeBindException`（400 `INVALID_ARGUMENT`）与兜底 `Exception`（500 `INTERNAL` 并记录 ERROR）；`ErrorDto.traceId` 优先取 exchange 属性中的追踪上下文，缺失时兜底生成去连字符 UUID 并写回属性。
+- 异常流程：`PlatformExceptionHandler` 处理 `PlatformException`（按 `ErrorCode` 映射状态码与 `retryable`，5xx 记录 ERROR、4xx 不额外记录）、`ResponseStatusException`（按状态码映射 400 `INVALID_ARGUMENT`、401 `UNAUTHENTICATED`、403 `PERMISSION_DENIED`、404 `NOT_FOUND`、405 `METHOD_NOT_ALLOWED`、409 `CONFLICT`、415 `UNSUPPORTED_MEDIA_TYPE`、429 `RATE_LIMITED`、501 `NOT_IMPLEMENTED`、其余 `INTERNAL`，并合并异常自带响应头如 405 的 `Allow`）、`WebExchangeBindException`（400 `INVALID_ARGUMENT`）与兜底 `Exception`（500 `INTERNAL` 并记录 ERROR）；全部输出 `ProblemDto` 与 `application/problem+json`，`traceId` 优先取 exchange 属性中的追踪上下文，缺失时兜底生成去连字符 UUID 并写回属性。
+- 未实现占位流程：`NotImplementedStubController` 映射 tasks（列表、创建、详情、删除）、tasks/{taskId}/approvals、tasks/{taskId}/events、audit-events、metrics/tasks 共 8 个操作，统一返回 501 `ProblemDto`（`NOT_IMPLEMENTED`）。
 - 代理流程：`McpProxyController.proxy` 校验服务名是否在 `wcow.gateway.upstreams` 中（否则 `NOT_FOUND`），校验协议版本（`initialize` 校验请求体 `params.protocolVersion`，其余校验 `MCP-Protocol-Version` 请求头，不匹配返回 400 `INVALID_ARGUMENT`），再调用 `McpProxyClient.forward` 转发；`McpProxyClient` 透传 `Mcp-Session-Id`、`Accept`、协议版本，并将下游 `X-Trace-Step` 设为当前 step + 1。
 - 响应处理：上游状态码 `>=400` 映射为 `UPSTREAM_ERROR`；`text/event-stream` 响应提取首个合法 JSON 的 `data:` 行后归一化；普通 JSON 响应经 `McpErrorNormalizer.normalizeToolResult` 与 `normalizeJsonRpcError` 归一化后返回；转发异常经 `onErrorResume` 转为 `ErrorDto` 并记录 ERROR 日志。
 - LLM 桩流程：`LlmToolController.handle` 解析 JSON-RPC，`initialize` 返回协议版本与 `serverInfo`，`notifications/initialized` 返回 202，`tools/list` 返回 `ToolCatalogGen.LLM_CHAT_DESCRIPTOR_JSON` 描述符，`tools/call` 返回 `isError=true` 的 `NOT_IMPLEMENTED` 错误，未知方法返回 JSON-RPC `-32601`。
@@ -131,22 +132,23 @@ platform-java/
 | `/actuator/health` | GET | Actuator 健康检查端点 |
 | `/api/v1/users` | POST | 注册用户，201 + `Location`，唯一冲突 409 |
 | `/api/v1/sessions` | POST | 邮箱密码登录，201 + `Location` 与服务令牌（含 refreshToken），密码错误 401 |
-| `/api/v1/sessions/current` | PATCH | 用 refreshToken 刷新会话，200 |
+| `/api/v1/sessions/current` | PATCH | 用 refreshToken 刷新会话（免鉴权，`application/merge-patch+json`），200 |
 | `/api/v1/sessions/current` | DELETE | 登出会话使旧令牌失效，204，需鉴权 |
 | `/api/v1/teams` | GET/POST | 我的团队分页列表 / 创建团队（201 + `Location`） |
-| `/api/v1/teams/{teamId}` | GET/PATCH/DELETE | 团队详情 / 仅创建者可改名 / 仅创建者可删除（204） |
+| `/api/v1/teams/{teamId}` | GET/PATCH/DELETE | 团队详情（弱 ETag，支持 `If-None-Match` 304）/ 仅创建者可改名（`application/merge-patch+json`）/ 仅创建者可删除（204） |
 | `/api/v1/teams/{teamId}/invitations` | POST | 仅创建者生成邀请码（201 + `Location`） |
 | `/api/v1/team-memberships` | POST | 使用邀请码加入团队（201 + `Location`） |
 | `/api/v1/teams/{teamId}/members/{userId}` | DELETE | 仅创建者移除成员（204） |
 | `/api/v1/projects` | GET/POST | 所属团队项目分页列表 / 创建项目（201 + `Location`） |
-| `/api/v1/projects/{projectId}` | GET/PATCH/DELETE | 项目详情 / 局部更新 / 删除（204） |
+| `/api/v1/projects/{projectId}` | GET/PATCH/DELETE | 项目详情（弱 ETag，支持 `If-None-Match` 304）/ 局部更新（`application/merge-patch+json`）/ 删除（204） |
+| `/api/v1/tasks`、`/api/v1/tasks/{taskId}`、`/api/v1/tasks/{taskId}/approvals`、`/api/v1/tasks/{taskId}/events`、`/api/v1/audit-events`、`/api/v1/metrics/tasks` | 按契约 | 尚未实现，统一返回 501 `ProblemDto`（`NOT_IMPLEMENTED`） |
 | `/mcp/{service}` | POST | 代理到 `wcow.gateway.upstreams` 配置的上游服务，`service` 为 `mcp-code`/`mcp-intel`/`mcp-sandbox` |
 | `/mcp/llm` | POST | LLM 工具 MCP 协议桩：`initialize`、`notifications/initialized`、`tools/list`、`tools/call` |
-| 其他路径 | 任意 | 未实现路径返回 404 与 `ErrorDto`（`NOT_FOUND`） |
+| 其他路径 | 任意 | 未匹配路径返回 404 与 `ProblemDto`（`NOT_FOUND`） |
 
 - 统一协议版本：`2025-11-25`（`McpProtocolConstant.VERSION`），不匹配返回 400 `INVALID_ARGUMENT`。
-- 错误结构对应 `contracts/common/error.schema.json`；日志结构对应 `contracts/common/log.schema.json`，`service` 固定 `platform-app`。
-- 请求/响应追踪头：`X-Trace-Id`、`X-Trace-Step`；幂等请求头：`Idempotency-Key`。
+- HTTP `/api/v1/**` 错误结构对应 `contracts/common/problem.schema.json`（`application/problem+json`）；MCP 工具错误结构对应 `contracts/common/error.schema.json`；日志结构对应 `contracts/common/log.schema.json`，`service` 固定 `platform-app`。
+- 请求/响应追踪头：`X-Trace-Id`、`X-Trace-Step`；幂等请求/响应头：`Idempotency-Key`、`Idempotency-Replayed`；条件请求头：`If-None-Match`。
 - Redis key 均已在 `docs/redis-key-spec.md` 登记：`wcow:session:ver:{userId}`、`wcow:session:replay:{userId}:{oldVersion}`、`wcow:team:ver:{teamId}`、`wcow:team:members:{teamId}:v{version}`、`wcow:invite:{code}`、`wcow:idem:{key}`。
 - `ToolCatalogGen.SERVICE_TOOLS` 与 `LLM_CHAT_DESCRIPTOR_JSON` 为生成内容，禁止手工修改。
 
@@ -155,14 +157,14 @@ platform-java/
 - 日志框架：Log4j2，`log4j2-spring.yaml` 的 Root 级别为 `${sys:wcow.log.level:-INFO}`，Console 使用 `JsonLogLayout service="platform-app"`；插件注册由 `log4j-core` annotationProcessor 生成，不使用 `packages` 扫描。
 - 追踪上下文在 Reactor 回调中由 `TraceContextLog` 显式写入/清理 `ThreadContext`，避免线程切换丢字段。
 - 访问日志由 `TraceContextWebFilter` 记录：5xx 记 ERROR、4xx 记 WARN、其余记 INFO，带当前请求 `traceId` 与 `step`；`/api/v1/health`、`/actuator/health` 状态码小于 400 时不输出访问日志。
-- 业务异常通过 `PlatformException` 抛出，由 `PlatformExceptionHandler` 按 `ErrorCode` 映射状态码与 `retryable`；4xx 不额外记录 ERROR，5xx 与未预期异常记录带 `traceId`、`step`、`error` 的 ERROR 日志。
-- `AuthWebFilter` 在令牌校验失败时直接写 `ErrorDto`：未登录/登录过期 401 `UNAUTHENTICATED`，Redis 异常 500 `INTERNAL` 并记录 ERROR；`PlatformException` 的 4xx 不重复记录 ERROR。
-- `IdempotencyWebFilter` 在 key 非法时写 400 `INVALID_ARGUMENT`，Redis 读失败写 500 `INTERNAL` 并记录 ERROR，写缓存失败仅记录 ERROR。
+- 业务异常通过 `PlatformException` 抛出，由 `PlatformExceptionHandler` 按 `ErrorCode` 映射状态码与 `retryable` 并输出 `ProblemDto`；4xx 不额外记录 ERROR，5xx 与未预期异常记录带 `traceId`、`step`、`error` 的 ERROR 日志。
+- `AuthWebFilter` 在令牌校验失败时直接写 `ProblemDto`（`application/problem+json`）：未登录/登录过期 401 `UNAUTHENTICATED`，Redis 异常 500 `INTERNAL` 并记录 ERROR；`PlatformException` 的 4xx 不重复记录 ERROR。
+- `IdempotencyWebFilter` 在 key 非法时写 400 `INVALID_ARGUMENT`，同键不同请求体写 422 `IDEMPOTENCY_CONFLICT`，Redis 读失败写 500 `INTERNAL` 并记录 ERROR，写缓存失败仅记录 ERROR；全部错误响应为 `ProblemDto`。
 - 错误归一化规则：`PlatformException` 保留原错误码；超时类异常（`ReadTimeoutException`、`TimeoutException`、类名含 `Timeout`）映射为可重试 `TIMEOUT`；其余映射为 `UPSTREAM_ERROR`；JSON-RPC 错误码 `-32700/-32600/-32602`→`INVALID_ARGUMENT`、`-32601`→`NOT_FOUND`、`-32603`→`INTERNAL`、其余→`UPSTREAM_ERROR`；全部归一化方法接收调用方 traceId，禁止内部随机生成。
 
 ## 8. 测试与门禁
 
-- 测试文件：`architecture/ArchitectureTest`、`architecture/ErrorCodeContractTest`、`architecture/ToolCatalogContractTest`、`common/trace/TraceContextDtoTest`、`common/util/BcryptUtilTest`、`feature/health/HealthControllerTest`、`feature/auth/AuthFlowIntegrationTest`、`feature/auth/JwtUtilTest`、`feature/auth/SessionServiceTest`、`feature/auth/AuthWebFilterTest`、`feature/user/UserServiceTest`、`feature/user/UserControllerTest`、`feature/team/TeamServiceTest`、`feature/team/InviteServiceTest`、`feature/project/ProjectServiceTest`、`feature/project/ProjectControllerTest`、`logging/JsonLogLayoutTest`、`web/TraceContextWebFilterTest`、`web/PlatformExceptionHandlerTest`、`web/IdempotencyWebFilterTest`、`gateway/McpProxyControllerTest`、`gateway/McpProxyClientTest`、`gateway/LlmToolControllerTest`、`gateway/McpErrorNormalizerTest`（辅助类 `support/LogCapture`）。
+- 测试文件：`architecture/ArchitectureTest`、`architecture/ErrorCodeContractTest`、`architecture/ToolCatalogContractTest`、`common/trace/TraceContextDtoTest`、`common/util/BcryptUtilTest`、`feature/health/HealthControllerTest`、`feature/auth/AuthFlowIntegrationTest`、`feature/auth/JwtUtilTest`、`feature/auth/SessionServiceTest`、`feature/auth/AuthWebFilterTest`、`feature/user/UserServiceTest`、`feature/user/UserControllerTest`、`feature/team/TeamServiceTest`、`feature/team/InviteServiceTest`、`feature/team/TeamControllerTest`、`feature/project/ProjectServiceTest`、`feature/project/ProjectControllerTest`、`logging/JsonLogLayoutTest`、`web/TraceContextWebFilterTest`、`web/PlatformExceptionHandlerTest`、`web/IdempotencyWebFilterTest`、`web/NotImplementedStubControllerTest`、`gateway/McpProxyControllerTest`、`gateway/McpProxyClientTest`、`gateway/LlmToolControllerTest`、`gateway/McpErrorNormalizerTest`（辅助类 `support/LogCapture`）。
 - 定向测试命令：
 
 ```bash
@@ -176,7 +178,9 @@ cd services/platform-java && ./gradlew bootJar --max-workers=1
 - 修改 `contracts/mcp/tools/*.json` 后必须执行 `uv run --package wcow-repo-tools wcow-tools generate-stubs` 重新生成 `ToolCatalogGen.java`，并运行 `generate-stubs --check` 校验一致性。
 - `ObjectMapper` 统一使用 `GatewayConfig` 提供的唯一 Bean，生产代码禁止 `new ObjectMapper()`。
 - `ProxyResult` 仅内部使用，不对外暴露；上游服务名白名单来自配置键，禁止拼接任意 URL。
-- `TraceContextLog` 每次输出前后必须 put/clear `ThreadContext`；响应头 `X-Trace-Id`、`X-Trace-Step` 必须回写同值，错误响应 `ErrorDto.traceId` 必须与当前请求一致。
+- `TraceContextLog` 每次输出前后必须 put/clear `ThreadContext`；响应头 `X-Trace-Id`、`X-Trace-Step` 必须回写同值，HTTP 错误响应 `ProblemDto.traceId` 与 MCP 错误 `ErrorDto.traceId` 必须与当前请求一致。
+- PATCH 控制器必须声明 `consumes = "application/merge-patch+json"`；团队与项目详情 GET 必须返回弱 ETag 并支持 `If-None-Match` 304。
+- `NotImplementedStubController` 位于 `web` 包，只依赖 `common`；新增未实现接口时同步补充映射。
 - Java 记录类名以 `Dto` 结尾，字符串去空白使用 `String#strip()`，字符串判空使用 `StringUtils`，禁止 `import static` 引入常量。
 - 保持单一 `bootJar` 输出 `build/libs/platform-app.jar`；禁止引入 Spring MVC 依赖导致 Boot 退回 Servlet 栈。
 - 改造的 Mapper 位于 `com.wcow.platform.feature..`，由 `MybatisPlusConfig` 的 `@MapperScan("com.wcow.platform.feature")` 统一扫描；分页使用 `PaginationInnerInterceptor(DbType.POSTGRE_SQL)`。
@@ -193,4 +197,4 @@ cd services/platform-java && ./gradlew bootJar --max-workers=1
 - [docs/contract-spec.md](../contract-spec.md)
 - [docs/api-development-spec.md](../api-development-spec.md)
 - [docs/redis-key-spec.md](../redis-key-spec.md)
-- 契约：`contracts/common/error.schema.json`、`contracts/common/log.schema.json`、`contracts/mcp/tool.schema.json`、`contracts/mcp/tools/*.json`、`contracts/http/openapi.yaml`
+- 契约：`contracts/common/error.schema.json`、`contracts/common/problem.schema.json`、`contracts/common/log.schema.json`、`contracts/mcp/tool.schema.json`、`contracts/mcp/tools/*.json`、`contracts/http/openapi.yaml`

@@ -16,17 +16,22 @@
 - GET 安全幂等且无请求体。
 - POST 创建或提交返回 201 或 202 并带 `Location` 响应头。
 - PUT 全量替换；PATCH 部分更新；DELETE 幂等返回 204 或 202。
+- PATCH 局部更新请求体媒体类型必须为 `application/merge-patch+json`（RFC 7386），字段值为 `null` 表示删除该字段；控制器必须显式声明 `consumes`。
 
 ## 4. 状态码
 
-- 允许：200、201、202、204、400、401、403、404、405、409、415、429、500、502、503、504。
+- 允许：200、201、202、204、400、401、403、404、405、409、415、422、429、500、502、503、504。
 - 参数与语义校验失败统一 400；禁止 200 包装业务错误码。
-- 全部 4xx 与 5xx 响应引用统一错误 schema。
+- 405 响应必须携带 `Allow` 响应头（RFC 9110 MUST）；429 响应必须携带 `Retry-After` 响应头。
+- 全部 4xx 与 5xx 响应必须返回错误响应体，禁止空响应体；405、415、422、429 为框架级响应，不在每个 operation 重复声明。
+- `/api/v1/**` 的 4xx 与 5xx 响应引用统一错误 schema（`contracts/common/problem.schema.json`）；`/mcp/**` 响应引用 `contracts/common/error.schema.json`。
 
 ## 5. 响应体
 
 - 成功直接返回资源或集合，不套 `{code,data}` 信封。
-- 错误统一 `ErrorDto`：`code`、`message`、`traceId`、`retryable`、`details`。
+- `/api/v1/**` 错误响应 `Content-Type` 必须为 `application/problem+json`，结构遵循 RFC 9457：必含 `type`、`title`、`status`、`detail`、`instance`；扩展成员保留 `code`、`traceId`、`retryable`、`details`。
+- `type` 为稳定错误类型 URI：`https://wcow.local/errors/{kebab-case-code}`。
+- MCP 工具错误继续使用 `ErrorDto` 与 `contracts/common/error.schema.json`，不使用 problem 媒体类型。
 
 ## 6. 集合与分页
 
@@ -38,6 +43,8 @@
 
 - 过滤用查询参数；排序 `sort=field,-field`（`-` 表示降序）。
 - 过滤与排序参数在 OpenAPI 逐个声明。
+- 取值有限且已定义的查询参数必须声明 `enum`。
+- `sort` 参数必须在 `description` 声明 `field,-field` 语法并配置 `pattern` 约束。
 
 ## 8. 标识与时间
 
@@ -45,15 +52,17 @@
 
 ## 9. 缓存与幂等
 
-- GET 支持 `ETag` 与 `If-None-Match`。
+- 详情类 GET（单资源读取）必须声明 `304` 响应与 `ETag` 响应头，支持 `If-None-Match` 条件请求；集合 GET 不强制。
 - 创建类 POST 接受 `Idempotency-Key` 请求头，同键重复提交返回首次结果。
+- 幂等键作用域为「方法 + 路径」；同键不同请求体返回 `422`；重放响应必须携带 `Idempotency-Replayed: true` 响应头（IETF draft-ietf-httpapi-idempotency-key-header）。
 
 ## 10. 文档
 
-- `contracts/http/openapi.yaml` 为唯一事实来源，OpenAPI 3.1.0。
+- `contracts/http/openapi.yaml` 为唯一事实来源，版本基线 OpenAPI 3.1.x 并跟进最新 patch（当前 3.1.2）；升级大版本必须先出方案。
 - 每个操作声明 `operationId`、`tags`、`summary`、成功响应与错误响应。
 - `components.securitySchemes` 声明 `bearerAuth`；`servers` 为 `http://localhost:8080`。
-- S1 业务路径实际返回 501 + `ErrorDto`，OpenAPI 同时声明目标成功响应与 501；`/api/v1/health` 返回 200。
+- 免鉴权操作必须显式声明 `security: []`，禁止隐式继承全局 `security`；契约鉴权声明必须与实现一致。
+- 未实现业务路径实际返回 501 + `ProblemDto`，OpenAPI 同时声明目标成功响应与 501；`/api/v1/health` 返回 200。
 
 ## 11. Apifox 同步
 
@@ -86,3 +95,9 @@
 | mcp | platform-java/gateway |
 
 - 未实现 feature 的 tag 目录暂用 tag 名，代码 feature 目录落地后更新本表与 `openapi.yaml`。
+
+## 12. 权威基线
+
+- 接口设计以最新官方标准为准；规则冲突时按 RFC MUST 级条款优先裁决。
+- 引用标准：RFC 9110（HTTP 语义，取代 RFC 7231）、RFC 9457（错误问题详情，取代 RFC 7807）、RFC 5789（PATCH 方法）、RFC 7386（JSON Merge Patch）、IETF draft-ietf-httpapi-idempotency-key-header（幂等键请求头）、draft-ietf-httpapi-ratelimit-headers（限流响应头）、OpenAPI 3.1.x。
+- 429 实施限流时启用 `RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset` 响应头。

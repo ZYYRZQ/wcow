@@ -104,7 +104,7 @@ public class TeamController {
     long userId = requireSubject(exchange);
     return Mono.fromCallable(() -> teamService.get(userId, teamId))
         .subscribeOn(Schedulers.boundedElastic())
-        .map(ResponseEntity::ok);
+        .map(team -> ResponseEntity.ok().eTag(etag(team)).body(team));
   }
 
   /**
@@ -115,7 +115,7 @@ public class TeamController {
    * @param exchange 当前请求响应交换对象
    * @return 200 更新后的团队
    */
-  @PatchMapping("/api/v1/teams/{teamId}")
+  @PatchMapping(value = "/api/v1/teams/{teamId}", consumes = "application/merge-patch+json")
   public Mono<ResponseEntity<TeamDto>> update(
       @PathVariable long teamId,
       @Valid @RequestBody TeamUpdateDto request,
@@ -198,6 +198,17 @@ public class TeamController {
     return Mono.fromRunnable(() -> teamService.removeMember(operatorId, teamId, userId))
         .subscribeOn(Schedulers.boundedElastic())
         .then(Mono.just(ResponseEntity.noContent().build()));
+  }
+
+  /**
+   * 计算团队资源的弱 ETag 校验器。
+   *
+   * @param team 团队响应载体
+   * @return 形如 {@code W/"..."} 的弱 ETag 值
+   */
+  private static String etag(TeamDto team) {
+    String source = team.id() + ':' + team.name() + ':' + team.createdAt();
+    return "W/\"" + Integer.toHexString(source.hashCode()) + "\"";
   }
 
   /**

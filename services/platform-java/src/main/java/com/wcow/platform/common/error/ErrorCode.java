@@ -1,5 +1,7 @@
 package com.wcow.platform.common.error;
 
+import java.util.Locale;
+
 /**
  * 平台统一错误码枚举。
  *
@@ -37,7 +39,13 @@ public enum ErrorCode {
   /** 沙箱网络访问被拒绝，对应 HTTP 400，不可重试。 */
   SANDBOX_NETWORK_DENIED(400, false),
   /** 违反沙箱隔离约束，对应 HTTP 400，不可重试。 */
-  SANDBOX_ISOLATION_VIOLATION(400, false);
+  SANDBOX_ISOLATION_VIOLATION(400, false),
+  /** 请求方法不允许，对应 HTTP 405，不可重试。 */
+  METHOD_NOT_ALLOWED(405, false),
+  /** 请求媒体类型不支持，对应 HTTP 415，不可重试。 */
+  UNSUPPORTED_MEDIA_TYPE(415, false),
+  /** 幂等键已用于不同请求体，对应 HTTP 422，不可重试。 */
+  IDEMPOTENCY_CONFLICT(422, false);
 
   /** 该错误码对应的 HTTP 状态码。 */
   private final int httpStatus;
@@ -81,5 +89,14 @@ public enum ErrorCode {
    */
   public boolean isRetryable() {
     return retryable;
+  }
+
+  /**
+   * 获取 RFC 9457 问题类型 URI。
+   *
+   * @return 形如 {@code https://wcow.local/errors/{kebab-case-code}} 的稳定类型 URI
+   */
+  public String getTypeUri() {
+    return "https://wcow.local/errors/" + name().toLowerCase(Locale.ROOT).replace('_', '-');
   }
 }

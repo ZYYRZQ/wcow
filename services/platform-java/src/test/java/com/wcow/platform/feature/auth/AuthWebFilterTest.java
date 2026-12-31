@@ -10,6 +10,7 @@ import org.mockito.Mockito;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * {@link AuthWebFilter} 的单元测试。
  *
- * <p>覆盖白名单放行、受保护路径缺失令牌返回 401 ErrorDto（含 traceId）与 /mcp/** 健康检查免令牌校验。
+ * <p>覆盖白名单放行、受保护路径缺失令牌返回 401 ProblemDto（含 traceId）与 /mcp/** 健康检查免令牌校验。
  */
 class AuthWebFilterTest {
 
@@ -73,7 +74,7 @@ class AuthWebFilterTest {
         .isEqualTo("users-ok");
   }
 
-  /** A2：受保护路径无 Authorization 返回 401 且错误体包含 traceId。 */
+  /** A2/T11：受保护路径无 Authorization 返回 401 问题详情且包含 traceId。 */
   @Test
   void protectedPathWithoutTokenReturnsUnauthenticated() {
     EntityExchangeResult<byte[]> result =
@@ -83,12 +84,19 @@ class AuthWebFilterTest {
             .exchange()
             .expectStatus()
             .isUnauthorized()
+            .expectHeader()
+            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
             .expectBody()
             .returnResult();
     String traceId = result.getResponseHeaders().getFirst("X-Trace-Id");
     Assertions.assertNotNull(traceId);
     Map<?, ?> body = mapper.readValue(result.getResponseBody(), Map.class);
     Assertions.assertEquals("UNAUTHENTICATED", body.get("code"));
+    Assertions.assertEquals("https://wcow.local/errors/unauthenticated", body.get("type"));
+    Assertions.assertEquals("UNAUTHENTICATED", body.get("title"));
+    Assertions.assertEquals(401, body.get("status"));
+    Assertions.assertEquals("未登录", body.get("detail"));
+    Assertions.assertEquals("/api/v1/teams", body.get("instance"));
     Assertions.assertEquals(traceId, body.get("traceId"));
     Assertions.assertEquals(false, body.get("retryable"));
   }

@@ -2,8 +2,8 @@ package com.wcow.platform.feature.auth;
 
 import com.wcow.platform.common.context.SubjectContext;
 import com.wcow.platform.common.error.ErrorCode;
-import com.wcow.platform.common.error.ErrorDto;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.error.ProblemDto;
 import com.wcow.platform.common.trace.TraceConstant;
 import com.wcow.platform.common.trace.TraceContextDto;
 import com.wcow.platform.logging.TraceContextLog;
@@ -157,8 +157,14 @@ public class AuthWebFilter implements WebFilter {
   private Mono<Void> writeError(
       ServerWebExchange exchange, ErrorCode code, String message, Throwable error) {
     TraceContextDto trace = resolveTrace(exchange);
-    ErrorDto body =
-        new ErrorDto(code.getCode(), message, trace.traceId(), code.isRetryable(), null);
+    ProblemDto body =
+        ProblemDto.create(
+            code,
+            code.getHttpStatus(),
+            message,
+            exchange.getRequest().getPath().value(),
+            trace.traceId(),
+            null);
     byte[] bytes;
     try {
       bytes = objectMapper.writeValueAsBytes(body);
@@ -168,7 +174,7 @@ public class AuthWebFilter implements WebFilter {
     }
     ServerHttpResponse response = exchange.getResponse();
     response.setStatusCode(HttpStatus.valueOf(code.getHttpStatus()));
-    response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+    response.getHeaders().setContentType(MediaType.APPLICATION_PROBLEM_JSON);
     return response.writeWith(Mono.just(response.bufferFactory().wrap(bytes)));
   }
 

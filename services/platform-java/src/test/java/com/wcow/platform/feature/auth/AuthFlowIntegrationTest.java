@@ -172,6 +172,42 @@ class AuthFlowIntegrationTest {
         .isEmpty();
   }
 
+  /** T15：免鉴权 PATCH /api/v1/sessions/current（merge-patch）返回 200 新令牌对。 */
+  @Test
+  @SuppressWarnings("unchecked")
+  void refreshSessionWithoutAuthorizationReturnsNewTokens() {
+    Fixture fixture = createFixture();
+    register(fixture.client());
+    EntityExchangeResult<byte[]> loginResult =
+        fixture
+            .client()
+            .post()
+            .uri("/api/v1/sessions")
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("{\"email\":\"a@b.com\",\"password\":\"password1\"}")
+            .exchange()
+            .expectStatus()
+            .isCreated()
+            .expectBody()
+            .returnResult();
+    Map<String, Object> loginBody = mapper.readValue(loginResult.getResponseBody(), Map.class);
+    String refreshToken = String.valueOf(loginBody.get("refreshToken"));
+    fixture
+        .client()
+        .patch()
+        .uri("/api/v1/sessions/current")
+        .contentType(MediaType.valueOf("application/merge-patch+json"))
+        .bodyValue("{\"refreshToken\":\"" + refreshToken + "\"}")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.accessToken")
+        .isNotEmpty()
+        .jsonPath("$.refreshToken")
+        .isNotEmpty();
+  }
+
   /** R4：登录密码错误返回 401。 */
   @Test
   void loginWithWrongPasswordReturnsUnauthenticated() {

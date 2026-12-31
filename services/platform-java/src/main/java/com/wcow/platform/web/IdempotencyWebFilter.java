@@ -1,12 +1,15 @@
 package com.wcow.platform.web;
 
 import com.wcow.platform.common.error.ErrorCode;
-import com.wcow.platform.common.error.ErrorDto;
+import com.wcow.platform.common.error.ProblemDto;
 import com.wcow.platform.common.trace.TraceConstant;
 import com.wcow.platform.common.trace.TraceContextDto;
 import com.wcow.platform.logging.TraceContextLog;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.reactivestreams.Publisher;
@@ -22,6 +25,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
 import org.springframework.stereotype.Component;
@@ -37,8 +42,9 @@ import tools.jackson.databind.ObjectMapper;
  * POST 幂等重放过滤器。
  *
  * <p>仅处理携带 {@code Idempotency-Key} 请求头的 POST 请求；key 长度 1 到 64 且仅允许 {@code
- * [A-Za-z0-9_-]}。首次请求执行后把响应状态码、Location 与响应体以 JSON 形式缓存到 {@code wcow:idem:{key}}（TTL 24 小时），同 key
- * 重复请求按首次结果原样返回（2xx 与 4xx 均重放，5xx 不缓存）。
+ * [A-Za-z0-9_-]}。首次请求读取请求体并计算 SHA-256 哈希，执行后把响应状态码、Location、内容类型与响应体以 JSON 形式缓存到 {@code
+ * wcow:idem:{key}}（TTL 24 小时）；同 key 且请求体哈希一致时按首次结果重放并追加 {@code Idempotency-Replayed: true} 响应头，同
+ * key 不同请求体返回 422，5xx 不缓存。
  *
  * <p>过滤器位于鉴权过滤器之前，只依赖 Spring 与 common 包。
  */
@@ -51,6 +57,9 @@ public class IdempotencyWebFilter implements WebFilter {
 
   /** 幂等键请求头名称。 */
   private static final String HEADER_IDEMPOTENCY_KEY = "Idempotency-Key";
+
+  /** 重放响应标记头名称。 */
+  private static final String HEADER_REPLAYED = "Idempotency-Replayed";
 
   /** 幂等键合法格式：1 到 64 位字母、数字、下划线或连字符。 */
   private static final Pattern KEY_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
@@ -98,6 +107,30 @@ public class IdempotencyWebFilter implements WebFilter {
       return writeError(exchange, ErrorCode.INVALID_ARGUMENT, "Idempotency-Key 非法");
     }
     String redisKey = IDEM_PREFIX + key;
+    // 先完整读取请求体用于计算哈希，再通过请求装饰器把相同字节回放给下游控制器
+    return DataBufferUtils.join(exchange.getRequest().getBody())
+        .map(buffer -> {
+          byte[] bytes = new byte[buffer.readableByteCount()];
+          buffer.read(bytes);
+          DataBufferUtils.release(buffer);
+          return bytes;
+        })
+        .defaultIfEmpty(new byte[0])
+        .flatMap(requestBody -> handleRequest(exchange, chain, redisKey, requestBody));
+  }
+
+  /**
+   * 处理已读取请求体的幂等请求，完成缓存比对、重放或下游执行。
+   *
+   * @param exchange 当前请求响应交换对象
+   * @param chain 过滤器链
+   * @param redisKey 幂等缓存 key
+   * @param requestBody 请求体字节
+   * @return 处理完成信号
+   */
+  private Mono<Void> handleRequest(
+      ServerWebExchange exchange, WebFilterChain chain, String redisKey, byte[] requestBody) {
+    String requestHash = sha256Hex(requestBody);
     String cached;
     try {
       cached = redisTemplate.opsForValue().get(redisKey);
@@ -108,14 +141,19 @@ public class IdempotencyWebFilter implements WebFilter {
     if (StringUtils.hasText(cached)) {
       try {
         IdemCache cache = objectMapper.readValue(cached, IdemCache.class);
+        if (StringUtils.hasText(cache.requestHash()) && !cache.requestHash().equals(requestHash)) {
+          return writeError(exchange, ErrorCode.IDEMPOTENCY_CONFLICT, "幂等键已用于不同请求体");
+        }
         return replay(exchange, cache);
       } catch (RuntimeException exception) {
         // 缓存内容损坏时记录错误并按首次请求继续处理，避免请求永久失败
         TraceContextLog.error(log, resolveTrace(exchange), "解析幂等缓存失败", exception);
       }
     }
+    ServerHttpRequest decoratedRequest = decorateRequest(exchange, requestBody);
+    ServerWebExchange mutated = exchange.mutate().request(decoratedRequest).build();
     ServerHttpResponseDecorator decorator =
-        new ServerHttpResponseDecorator(exchange.getResponse()) {
+        new ServerHttpResponseDecorator(mutated.getResponse()) {
           @Override
           public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
             return DataBufferUtils.join(Flux.from(body))
@@ -127,7 +165,7 @@ public class IdempotencyWebFilter implements WebFilter {
                 })
                 .defaultIfEmpty(new byte[0])
                 .flatMap(bytes -> {
-                  saveCache(exchange, redisKey, getDelegate(), bytes);
+                  saveCache(mutated, redisKey, requestHash, getDelegate(), bytes);
                   if (bytes.length == 0) {
                     return Mono.empty();
                   }
@@ -136,7 +174,24 @@ public class IdempotencyWebFilter implements WebFilter {
                 });
           }
         };
-    return chain.filter(exchange.mutate().response(decorator).build());
+    return chain.filter(mutated.mutate().response(decorator).build());
+  }
+
+  /**
+   * 用缓存的请求体字节构造可重复读取的请求装饰器。
+   *
+   * @param exchange 当前请求响应交换对象
+   * @param requestBody 请求体字节
+   * @return 请求装饰器
+   */
+  private static ServerHttpRequest decorateRequest(ServerWebExchange exchange, byte[] requestBody) {
+    return new ServerHttpRequestDecorator(exchange.getRequest()) {
+      @Override
+      public Flux<DataBuffer> getBody() {
+        return Flux.defer(
+            () -> Flux.just(exchange.getResponse().bufferFactory().wrap(requestBody)));
+      }
+    };
   }
 
   /**
@@ -144,11 +199,16 @@ public class IdempotencyWebFilter implements WebFilter {
    *
    * @param exchange 当前请求响应交换对象
    * @param redisKey 缓存 key
+   * @param requestHash 请求体 SHA-256 哈希
    * @param response 原始响应对象
    * @param bytes 响应体字节
    */
   private void saveCache(
-      ServerWebExchange exchange, String redisKey, ServerHttpResponse response, byte[] bytes) {
+      ServerWebExchange exchange,
+      String redisKey,
+      String requestHash,
+      ServerHttpResponse response,
+      byte[] bytes) {
     HttpStatusCode statusCode = response.getStatusCode();
     int status = statusCode == null ? HttpStatus.OK.value() : statusCode.value();
     // 5xx 属于服务端失败不缓存，允许调用方重试；2xx 与 4xx 按首次结果原样重放
@@ -156,9 +216,10 @@ public class IdempotencyWebFilter implements WebFilter {
       return;
     }
     String location = response.getHeaders().getFirst(HttpHeaders.LOCATION);
+    String contentType = response.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE);
     String body = new String(bytes, StandardCharsets.UTF_8);
     try {
-      IdemCache cache = new IdemCache(status, location, body);
+      IdemCache cache = new IdemCache(status, location, body, requestHash, contentType);
       redisTemplate.opsForValue().set(redisKey, objectMapper.writeValueAsString(cache), IDEM_TTL);
     } catch (RuntimeException exception) {
       TraceContextLog.error(log, resolveTrace(exchange), "写入幂等缓存失败", exception);
@@ -175,13 +236,18 @@ public class IdempotencyWebFilter implements WebFilter {
   private Mono<Void> replay(ServerWebExchange exchange, IdemCache cache) {
     ServerHttpResponse response = exchange.getResponse();
     response.setStatusCode(HttpStatusCode.valueOf(cache.status()));
+    response.getHeaders().set(HEADER_REPLAYED, "true");
     if (StringUtils.hasText(cache.location())) {
       response.getHeaders().set(HttpHeaders.LOCATION, cache.location());
     }
     if (!StringUtils.hasText(cache.body())) {
       return response.setComplete();
     }
-    response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+    if (StringUtils.hasText(cache.contentType())) {
+      response.getHeaders().setContentType(MediaType.parseMediaType(cache.contentType()));
+    } else {
+      response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+    }
     byte[] bytes = cache.body().getBytes(StandardCharsets.UTF_8);
     return response.writeWith(Mono.just(response.bufferFactory().wrap(bytes)));
   }
@@ -196,8 +262,14 @@ public class IdempotencyWebFilter implements WebFilter {
    */
   private Mono<Void> writeError(ServerWebExchange exchange, ErrorCode code, String message) {
     TraceContextDto trace = resolveTrace(exchange);
-    ErrorDto body =
-        new ErrorDto(code.getCode(), message, trace.traceId(), code.isRetryable(), null);
+    ProblemDto body =
+        ProblemDto.create(
+            code,
+            code.getHttpStatus(),
+            message,
+            exchange.getRequest().getPath().value(),
+            trace.traceId(),
+            null);
     byte[] bytes;
     try {
       bytes = objectMapper.writeValueAsBytes(body);
@@ -207,8 +279,23 @@ public class IdempotencyWebFilter implements WebFilter {
     }
     ServerHttpResponse response = exchange.getResponse();
     response.setStatusCode(HttpStatus.valueOf(code.getHttpStatus()));
-    response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+    response.getHeaders().setContentType(MediaType.APPLICATION_PROBLEM_JSON);
     return response.writeWith(Mono.just(response.bufferFactory().wrap(bytes)));
+  }
+
+  /**
+   * 计算请求体字节的 SHA-256 十六进制摘要。
+   *
+   * @param bytes 请求体字节
+   * @return 64 位小写十六进制哈希
+   */
+  private static String sha256Hex(byte[] bytes) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      return HexFormat.of().formatHex(digest.digest(bytes));
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException("JDK 缺少 SHA-256 算法", exception);
+    }
   }
 
   /**
@@ -239,6 +326,9 @@ public class IdempotencyWebFilter implements WebFilter {
    * @param status HTTP 状态码
    * @param location Location 响应头，可为 null
    * @param body 响应体原文，可为空
+   * @param requestHash 首次请求体 SHA-256 哈希
+   * @param contentType 响应内容类型，可为 null
    */
-  public record IdemCache(int status, String location, String body) {}
+  public record IdemCache(
+      int status, String location, String body, String requestHash, String contentType) {}
 }

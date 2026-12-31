@@ -73,7 +73,7 @@ public class SessionController {
    * @param request 刷新请求体
    * @return 200 与新会话令牌
    */
-  @PatchMapping("/current")
+  @PatchMapping(value = "/current", consumes = "application/merge-patch+json")
   public Mono<ResponseEntity<SessionDto>> refresh(@Valid @RequestBody SessionRefreshDto request) {
     return sessionService
         .refresh(request.refreshToken())

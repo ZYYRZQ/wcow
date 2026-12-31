@@ -4,14 +4,19 @@ import com.wcow.platform.common.context.SubjectContext;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
 import com.wcow.platform.feature.project.dto.ProjectCreateDto;
+import com.wcow.platform.feature.project.dto.ProjectDto;
 import com.wcow.platform.feature.project.dto.ProjectUpdateDto;
 import com.wcow.platform.feature.team.api.ITeamService;
+import com.wcow.platform.web.PlatformExceptionHandler;
+import com.wcow.platform.web.TraceContextWebFilter;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.http.MediaType;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.test.web.reactive.server.WebTestClient;
 
 /**
  * {@link ProjectController} 的单元测试。
@@ -35,6 +40,68 @@ class ProjectControllerTest {
     projectService = Mockito.mock(ProjectService.class);
     teamService = Mockito.mock(ITeamService.class);
     projectController = new ProjectController(projectService, teamService);
+  }
+
+  /**
+   * 构建挂载异常处理、追踪过滤器与登录用户上下文的测试客户端。
+   *
+   * @return WebTestClient 实例
+   */
+  private WebTestClient webClient() {
+    Mockito.when(projectService.teamIdOf(5L)).thenReturn(10L);
+    Mockito.when(teamService.isMember(10L, 1L)).thenReturn(true);
+    Mockito.when(
+            projectService.update(
+                Mockito.eq(1L), Mockito.eq(5L), Mockito.any(ProjectUpdateDto.class)))
+        .thenReturn(new ProjectDto("5", "new", "10", null, "2026-12-31T00:00:00Z"));
+    return WebTestClient.bindToController(projectController)
+        .controllerAdvice(new PlatformExceptionHandler())
+        .webFilter(new TraceContextWebFilter())
+        .webFilter((exchange, chain) -> {
+          SubjectContext.setSubject(exchange, 1L);
+          return chain.filter(exchange);
+        })
+        .build();
+  }
+
+  /** T1：PATCH 请求体为 application/json 返回 415 UNSUPPORTED_MEDIA_TYPE。 */
+  @Test
+  void patchWithJsonContentTypeReturnsUnsupportedMediaType() {
+    webClient()
+        .patch()
+        .uri("/api/v1/projects/5")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"new\"}")
+        .exchange()
+        .expectStatus()
+        .isEqualTo(415)
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("UNSUPPORTED_MEDIA_TYPE")
+        .jsonPath("$.status")
+        .isEqualTo(415);
+    Mockito.verify(projectService, Mockito.never())
+        .update(Mockito.anyLong(), Mockito.anyLong(), Mockito.any());
+  }
+
+  /** T2：PATCH 请求体为 application/merge-patch+json 返回 200 并更新成功。 */
+  @Test
+  void patchWithMergePatchContentTypeUpdatesProject() {
+    webClient()
+        .patch()
+        .uri("/api/v1/projects/5")
+        .contentType(MediaType.valueOf("application/merge-patch+json"))
+        .bodyValue("{\"name\":\"new\"}")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.name")
+        .isEqualTo("new");
+    Mockito.verify(projectService)
+        .update(Mockito.eq(1L), Mockito.eq(5L), Mockito.any(ProjectUpdateDto.class));
   }
 
   /**

@@ -70,10 +70,33 @@ def test_ct04_error_samples_valid() -> None:
     samples = json.loads(
         (CONTRACTS / "common" / "examples" / "errors.json").read_text(encoding="utf-8")
     )
-    assert len(samples) == 16
+    assert len(samples) == 19
     assert {sample["code"] for sample in samples} == set(ERROR_CODES)
     for sample in samples:
         assert list(_validator(schema).iter_errors(sample)) == []
+
+
+def test_ct04b_problem_schema_valid() -> None:
+    schema = _load_schema("common/problem.schema.json")
+    code_enum = set(schema["properties"]["code"]["enum"])
+    assert code_enum == set(ERROR_CODES)
+    sample = {
+        "type": "https://wcow.local/errors/not-found",
+        "title": "NOT_FOUND",
+        "status": 404,
+        "detail": "资源不存在",
+        "instance": "/api/v1/teams/1",
+        "code": "NOT_FOUND",
+        "traceId": "trace-1",
+        "retryable": False,
+        "details": None,
+    }
+    validator = _validator(schema)
+    assert list(validator.iter_errors(sample)) == []
+    for field in ("type", "title", "status", "detail", "instance"):
+        broken = dict(sample)
+        del broken[field]
+        assert list(validator.iter_errors(broken)), field
 
 
 def test_ct05_event_samples_valid() -> None:
@@ -139,8 +162,8 @@ def _write_minimal_openapi(tmp_path: Path, folder: Any = None) -> Path:
             "501": {
                 "description": "not implemented",
                 "content": {
-                    "application/json": {
-                        "schema": {"$ref": "../common/error.schema.json"}
+                    "application/problem+json": {
+                        "schema": {"$ref": "../common/problem.schema.json"}
                     }
                 },
             },
@@ -244,7 +267,61 @@ def test_ct16_openapi_method_and_response_rules() -> None:
         "content": {"application/json": {"schema": {"type": "object"}}},
     }
     errors = check_openapi_restful(mutated)
-    assert any("404" in error and "error.schema.json" in error for error in errors)
+    assert any("404" in error and "problem.schema.json" in error for error in errors)
+
+
+def test_ct18_openapi_problem_contract_rules() -> None:
+    document = _load_openapi()
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/v1/teams/{teamId}"]["patch"]["requestBody"]["content"] = {
+        "application/json": {"schema": {"type": "object"}}
+    }
+    errors = check_openapi_restful(mutated)
+    assert any("merge-patch+json" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    del mutated["paths"]["/api/v1/teams/{teamId}"]["get"]["responses"]["304"]
+    errors = check_openapi_restful(mutated)
+    assert any("/api/v1/teams/{teamId} get" in error and "304" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/v1/teams/{teamId}"]["get"]["responses"]["304"] = {
+        "description": "missing etag"
+    }
+    errors = check_openapi_restful(mutated)
+    assert any("/api/v1/teams/{teamId} get" in error and "ETag" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    del mutated["paths"]["/api/v1/teams"]["post"]["responses"]["422"]
+    errors = check_openapi_restful(mutated)
+    assert any("/api/v1/teams post" in error and "422" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/v1/teams/{teamId}"]["get"]["responses"]["404"] = {
+        "description": "wrong schema",
+        "content": {
+            "application/problem+json": {
+                "schema": {"$ref": "../common/error.schema.json"}
+            }
+        },
+    }
+    errors = check_openapi_restful(mutated)
+    assert any("404" in error and "problem.schema.json" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/mcp/llm"]["post"]["responses"]["400"] = {
+        "description": "wrong schema",
+        "content": {
+            "application/problem+json": {
+                "schema": {"$ref": "../common/problem.schema.json"}
+            }
+        },
+    }
+    errors = check_openapi_restful(mutated)
+    assert any("/mcp/llm post 400" in error and "error.schema.json" in error for error in errors)
+
+    assert check_openapi_restful(document) == []
 
 
 def test_ct11_asyncapi() -> None:

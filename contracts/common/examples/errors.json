@@ -110,5 +110,26 @@
     "traceId": "trace-16",
     "retryable": false,
     "details": null
+  },
+  {
+    "code": "METHOD_NOT_ALLOWED",
+    "message": "请求方法不允许",
+    "traceId": "trace-17",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "UNSUPPORTED_MEDIA_TYPE",
+    "message": "不支持的媒体类型",
+    "traceId": "trace-18",
+    "retryable": false,
+    "details": null
+  },
+  {
+    "code": "IDEMPOTENCY_CONFLICT",
+    "message": "幂等键已用于不同请求体",
+    "traceId": "trace-19",
+    "retryable": false,
+    "details": null
   }
 ]

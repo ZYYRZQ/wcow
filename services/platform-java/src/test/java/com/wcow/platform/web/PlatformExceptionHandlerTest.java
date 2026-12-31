@@ -1,8 +1,8 @@
 package com.wcow.platform.web;
 
 import com.wcow.platform.common.error.ErrorCode;
-import com.wcow.platform.common.error.ErrorDto;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.error.ProblemDto;
 import com.wcow.platform.common.trace.TraceConstant;
 import com.wcow.platform.common.trace.TraceContextDto;
 import com.wcow.platform.support.LogCapture;
@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,15 +23,17 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.MethodNotAllowedException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.server.UnsupportedMediaTypeStatusException;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@link PlatformExceptionHandler} 的单元测试。
  *
- * <p>验证平台异常、状态码异常、参数校验失败与未预期异常均返回契约约定的错误结构， 且 4xx 不额外记录 ERROR 日志、5xx 记录带 traceId、step 与 error 对象的
- * ERROR 日志。
+ * <p>验证平台异常、状态码异常、参数校验失败与未预期异常均返回 RFC 9457 问题详情结构， 且 4xx 不额外记录 ERROR 日志、5xx 记录带 traceId、step 与
+ * error 对象的 ERROR 日志。
  */
 class PlatformExceptionHandlerTest {
 
@@ -57,45 +60,53 @@ class PlatformExceptionHandlerTest {
   }
 
   /**
-   * 验证 4xx 平台异常返回对应错误载体、回填 traceId 且不额外记录 ERROR 日志。
+   * 验证 4xx 平台异常返回问题详情、回填 traceId 且不额外记录 ERROR 日志。
    *
    * @throws Exception 解析日志 JSON 失败
    */
   @Test
-  @SuppressWarnings("unchecked")
-  void platformExceptionNotFoundReturnsErrorWithoutErrorLog() throws Exception {
+  void platformExceptionNotFoundReturnsProblemWithoutErrorLog() throws Exception {
     MockServerWebExchange exchange = exchangeWithTrace("t-java-err", 1L);
     try (LogCapture capture = new LogCapture()) {
-      ResponseEntity<ErrorDto> response =
+      ResponseEntity<ProblemDto> response =
           handler.handlePlatformException(
               new PlatformException(ErrorCode.NOT_FOUND, "任务不存在"), exchange);
       Assertions.assertEquals(404, response.getStatusCode().value());
-      Assertions.assertNotNull(response.getBody());
-      Assertions.assertEquals("NOT_FOUND", response.getBody().code());
-      Assertions.assertEquals("任务不存在", response.getBody().message());
-      Assertions.assertFalse(response.getBody().retryable());
-      Assertions.assertEquals("t-java-err", response.getBody().traceId());
+      Assertions.assertEquals(
+          MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+      ProblemDto body = response.getBody();
+      Assertions.assertNotNull(body);
+      Assertions.assertEquals("https://wcow.local/errors/not-found", body.type());
+      Assertions.assertEquals("NOT_FOUND", body.code());
+      Assertions.assertEquals(404, body.status());
+      Assertions.assertEquals("任务不存在", body.detail());
+      Assertions.assertEquals("/api/v1/test", body.instance());
+      Assertions.assertFalse(body.retryable());
+      Assertions.assertEquals("t-java-err", body.traceId());
       Assertions.assertTrue(errorLogs(capture.lines()).isEmpty());
     }
   }
 
   /**
-   * 验证 5xx 平台异常返回 500 并记录带 traceId、step 与 error 对象的 ERROR 日志。
+   * 验证 5xx 平台异常返回 500 问题详情并记录带 traceId、step 与 error 对象的 ERROR 日志。
    *
    * @throws Exception 解析日志 JSON 失败
    */
   @Test
-  @SuppressWarnings("unchecked")
   void platformExceptionInternalLogsErrorWithTraceContext() throws Exception {
     MockServerWebExchange exchange = exchangeWithTrace("t-java-err", 2L);
     try (LogCapture capture = new LogCapture()) {
-      ResponseEntity<ErrorDto> response =
+      ResponseEntity<ProblemDto> response =
           handler.handlePlatformException(
               new PlatformException(ErrorCode.INTERNAL, "内部错误"), exchange);
       Assertions.assertEquals(500, response.getStatusCode().value());
-      Assertions.assertNotNull(response.getBody());
-      Assertions.assertEquals("INTERNAL", response.getBody().code());
-      Assertions.assertEquals("t-java-err", response.getBody().traceId());
+      Assertions.assertEquals(
+          MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+      ProblemDto body = response.getBody();
+      Assertions.assertNotNull(body);
+      Assertions.assertEquals("https://wcow.local/errors/internal", body.type());
+      Assertions.assertEquals("INTERNAL", body.code());
+      Assertions.assertEquals("t-java-err", body.traceId());
 
       List<Map<String, Object>> logs = errorLogs(capture.lines());
       Assertions.assertEquals(1, logs.size());
@@ -111,18 +122,20 @@ class PlatformExceptionHandlerTest {
    * @throws Exception 解析日志 JSON 失败
    */
   @Test
-  @SuppressWarnings("unchecked")
   void unexpectedExceptionReturnsInternalAndLogsError() throws Exception {
     MockServerWebExchange exchange = exchangeWithTrace("t-java-14", 2L);
     try (LogCapture capture = new LogCapture()) {
-      ResponseEntity<ErrorDto> response =
+      ResponseEntity<ProblemDto> response =
           handler.handleUnexpected(new IllegalStateException("boom"), exchange);
       Assertions.assertEquals(500, response.getStatusCode().value());
-      Assertions.assertNotNull(response.getBody());
-      Assertions.assertEquals("INTERNAL", response.getBody().code());
-      Assertions.assertEquals("服务内部错误", response.getBody().message());
-      Assertions.assertFalse(response.getBody().retryable());
-      Assertions.assertEquals("t-java-14", response.getBody().traceId());
+      Assertions.assertEquals(
+          MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+      ProblemDto body = response.getBody();
+      Assertions.assertNotNull(body);
+      Assertions.assertEquals("INTERNAL", body.code());
+      Assertions.assertEquals("服务内部错误", body.detail());
+      Assertions.assertFalse(body.retryable());
+      Assertions.assertEquals("t-java-14", body.traceId());
 
       List<Map<String, Object>> logs = errorLogs(capture.lines());
       Assertions.assertEquals(1, logs.size());
@@ -132,11 +145,11 @@ class PlatformExceptionHandlerTest {
     }
   }
 
-  /** 验证状态码异常 404 归一为 NOT_FOUND 错误载体，其余状态原样返回空响应体。 */
+  /** 验证状态码异常 404 归一为 NOT_FOUND，其余状态映射错误码并返回问题详情体。 */
   @Test
-  void responseStatusExceptionMapsNotFoundAndKeepsOtherStatuses() {
+  void responseStatusExceptionMapsStatusToProblem() {
     MockServerWebExchange notFoundExchange = exchangeWithTrace("t-java-9", 1L);
-    ResponseEntity<ErrorDto> notFound =
+    ResponseEntity<ProblemDto> notFound =
         handler.handleResponseStatus(
             new ResponseStatusException(HttpStatus.NOT_FOUND), notFoundExchange);
     Assertions.assertEquals(404, notFound.getStatusCode().value());
@@ -146,14 +159,50 @@ class PlatformExceptionHandlerTest {
     Assertions.assertEquals("t-java-9", notFound.getBody().traceId());
 
     MockServerWebExchange unavailableExchange = exchangeWithTrace("t-java-9", 1L);
-    ResponseEntity<ErrorDto> unavailable =
+    ResponseEntity<ProblemDto> unavailable =
         handler.handleResponseStatus(
             new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE), unavailableExchange);
     Assertions.assertEquals(503, unavailable.getStatusCode().value());
-    Assertions.assertNull(unavailable.getBody());
+    Assertions.assertNotNull(unavailable.getBody());
+    Assertions.assertEquals("INTERNAL", unavailable.getBody().code());
+    Assertions.assertEquals(503, unavailable.getBody().status());
   }
 
-  /** 验证请求体校验失败返回 400 的 INVALID_ARGUMENT 错误载体。 */
+  /** T6：405 状态异常返回 METHOD_NOT_ALLOWED 并保留 Allow 响应头。 */
+  @Test
+  void methodNotAllowedKeepsAllowHeader() {
+    MockServerWebExchange exchange = exchangeWithTrace("t-java-10", 1L);
+    ResponseEntity<ProblemDto> response =
+        handler.handleResponseStatus(
+            new MethodNotAllowedException("POST", List.of(HttpMethod.GET, HttpMethod.PUT)),
+            exchange);
+    Assertions.assertEquals(405, response.getStatusCode().value());
+    Assertions.assertEquals(
+        MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+    Assertions.assertTrue(response.getHeaders().getAllow().contains(HttpMethod.GET));
+    Assertions.assertTrue(response.getHeaders().getAllow().contains(HttpMethod.PUT));
+    Assertions.assertNotNull(response.getBody());
+    Assertions.assertEquals("METHOD_NOT_ALLOWED", response.getBody().code());
+    Assertions.assertEquals(
+        "https://wcow.local/errors/method-not-allowed", response.getBody().type());
+  }
+
+  /** T7：415 状态异常返回 UNSUPPORTED_MEDIA_TYPE 问题详情。 */
+  @Test
+  void unsupportedMediaTypeReturnsProblem() {
+    MockServerWebExchange exchange = exchangeWithTrace("t-java-11", 1L);
+    ResponseEntity<ProblemDto> response =
+        handler.handleResponseStatus(
+            new UnsupportedMediaTypeStatusException("application/json"), exchange);
+    Assertions.assertEquals(415, response.getStatusCode().value());
+    Assertions.assertEquals(
+        MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+    Assertions.assertNotNull(response.getBody());
+    Assertions.assertEquals("UNSUPPORTED_MEDIA_TYPE", response.getBody().code());
+    Assertions.assertEquals(415, response.getBody().status());
+  }
+
+  /** 验证请求体校验失败返回 400 的 INVALID_ARGUMENT 问题详情。 */
   @Test
   void validationFailureReturnsInvalidArgument() {
     WebTestClient client =
@@ -170,6 +219,8 @@ class PlatformExceptionHandlerTest {
         .exchange()
         .expectStatus()
         .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("INVALID_ARGUMENT")
@@ -187,7 +238,7 @@ class PlatformExceptionHandlerTest {
     MockServerWebExchange exchange =
         MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/test").build());
     try (LogCapture capture = new LogCapture()) {
-      ResponseEntity<ErrorDto> response =
+      ResponseEntity<ProblemDto> response =
           handler.handleUnexpected(new IllegalStateException("boom"), exchange);
       Assertions.assertNotNull(response.getBody());
       String traceId = response.getBody().traceId();

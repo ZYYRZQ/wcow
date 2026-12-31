@@ -4,10 +4,10 @@
 
 | 目录 | 文件 | 作用 |
 | --- | --- | --- |
-| `contracts/common` | `error.schema.json`、`log.schema.json` | 统一错误结构（MCP 与 HTTP 共用）、统一 JSON 日志结构 |
+| `contracts/common` | `error.schema.json`、`problem.schema.json`、`log.schema.json` | MCP 错误结构 `ErrorDto`、HTTP 错误结构 `ProblemDto`、统一 JSON 日志结构 |
 | `contracts/mcp` | `tool.schema.json`、`tools/*.json` | 工具描述符元 schema 与 12 个工具描述符 |
 | `contracts/events` | `event-envelope.schema.json`、`payloads/*.schema.json`、`asyncapi.yaml` | 事件信封、六类载荷、AsyncAPI 3.0.0 |
-| `contracts/http` | `openapi.yaml` | OpenAPI 3.1.0，REST 接口唯一事实来源 |
+| `contracts/http` | `openapi.yaml` | OpenAPI 3.1.2，REST 接口唯一事实来源 |
 
 ## 2. schemaVersion 与同步流程
 
@@ -38,8 +38,13 @@
 | `SANDBOX_RESOURCE_EXCEEDED` | 400 | false |
 | `SANDBOX_NETWORK_DENIED` | 400 | false |
 | `SANDBOX_ISOLATION_VIOLATION` | 400 | false |
+| `METHOD_NOT_ALLOWED` | 405 | false |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | false |
+| `IDEMPOTENCY_CONFLICT` | 422 | false |
 
-错误结构字段：`code`、`message`、`traceId`、`retryable`、`details`；错误码枚举与 `ErrorCode.java` 及 `contracts.py` 中的 `ERROR_CODES` 保持一致，由 `ErrorCodeContractTest` 与 `wcow-tools check-contracts` 校验。
+- MCP 工具错误载体 `ErrorDto` 对应 `contracts/common/error.schema.json`：字段 `code`、`message`、`traceId`、`retryable`、`details`。
+- HTTP `/api/v1/**` 错误载体 `ProblemDto` 对应 `contracts/common/problem.schema.json`：遵循 RFC 9457，响应媒体类型 `application/problem+json`，必含 `type`、`title`、`status`、`detail`、`instance`，扩展成员 `code`、`traceId`、`retryable`、`details`；`type` 为 `https://wcow.local/errors/{kebab-case-code}`。
+- 错误码枚举与 `ErrorCode.java` 及 `contracts.py` 中的 `ERROR_CODES` 保持一致，由 `ErrorCodeContractTest` 与 `wcow-tools check-contracts` 校验。
 
 ## 4. 事件六类
 
@@ -80,9 +85,9 @@
 
 ## 7. 契约测试要求
 
-- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则与 `x-apifox-folder` 目录格式）、AsyncAPI。
+- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则、`/api/v1/**` 引用 `problem.schema.json` 与 `/mcp/**` 引用 `error.schema.json`、PATCH 媒体类型 `application/merge-patch+json`、详情 GET 的 304 与 ETag、Idempotency-Key POST 的 422 响应与 `x-apifox-folder` 目录格式）、AsyncAPI。
 - 各服务契约测试读取 `WCOW_CONTRACTS_DIR`（缺省相对路径 `../../contracts`），与生成清单做深度比较。
-- 服务 stub 必须返回统一 `ErrorDto` 文本，`code=NOT_IMPLEMENTED`。
+- 服务 stub 必须返回统一 `ErrorDto` 文本，`code=NOT_IMPLEMENTED`；`platform-app` 未实现 HTTP 路径返回 501 `ProblemDto`。
 
 ## 8. MCP 协议版本
 
