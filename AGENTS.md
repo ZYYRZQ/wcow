@@ -31,7 +31,7 @@
 | 测试卫生规则 A1/A2/A3/HY1 与门禁 | [docs/test-maintenance-spec.md](docs/test-maintenance-spec.md) |
 | 真实环境接口验收与记录格式 | [docs/acceptance-spec.md](docs/acceptance-spec.md) |
 | HTTP 接口设计（RESTful、状态码、分页、错误、OpenAPI） | [docs/api-development-spec.md](docs/api-development-spec.md) |
-| 环境职责、Compose、env 变量、依赖与版本规则、日志级别实现、CI 任务与镜像推送 | [docs/engineering-spec.md](docs/engineering-spec.md) |
+| 环境职责、Compose、env 变量、依赖与版本规则、日志级别实现、配置格式规则、CI 任务与镜像推送 | [docs/engineering-spec.md](docs/engineering-spec.md) |
 | 日志框架总体架构、契约字段、追踪传播、各服务实现结构、Vector/OpenObserve 配置与查询 | [docs/logging-spec.md](docs/logging-spec.md) |
 | Redis key 命名前缀、类型、TTL、淘汰策略与变更规范 | [docs/redis-key-spec.md](docs/redis-key-spec.md) |
 | RabbitMQ 交换机、队列、绑定、死信拓扑与加载机制 | [infra/rabbitmq/README.md](infra/rabbitmq/README.md) |
@@ -42,6 +42,7 @@
 ## 3. 硬性规则摘要
 
 - 依赖与版本：固定版本、禁止预发布与浮动标签、按需最小化、开发依赖隔离，详见 [docs/engineering-spec.md](docs/engineering-spec.md)「依赖与版本规则」。
+- 配置格式：可使用 YAML（`.yml`、`.yaml`）表达的配置一律使用 YAML，不使用 XML，详见 [docs/engineering-spec.md](docs/engineering-spec.md)「配置格式规则」。
 - 需求确认与改动边界：每条改动对应需求条目，未确认内容不得实施，详见 [docs/change-scope-spec.md](docs/change-scope-spec.md)。
 - 结构与编码：包结构、依赖方向、ArchUnit 与五语言编码约束，详见 [docs/project-structure-spec.md](docs/project-structure-spec.md)「编码约束」。
 - 契约：四组契约、错误与事件结构、MCP 协议版本 `2025-11-25` 与生成文件，详见 [docs/contract-spec.md](docs/contract-spec.md)。

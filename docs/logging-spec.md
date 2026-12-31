@@ -69,7 +69,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 | 启动入口 | `services/platform-java/src/main/java/com/wcow/platform/PlatformApplication.java` | 调用 `LogLevelResolver.apply()` 解析 `WCOW_LOG_LEVEL`，非法值输出 WARN，再输出生效级别并启动应用 |
 | 公共追踪模型 | `services/platform-java/src/main/java/com/wcow/platform/common/trace/TraceConstant.java`、`TraceContextDto.java` | 定义请求头名、属性键、ThreadContext 键、默认 step 与追踪记录 |
 | JSON 布局 | `services/platform-java/src/main/java/com/wcow/platform/logging/JsonLogLayout.java` | 输出固定顺序字段，读取 ThreadContext 的 traceId/step，异常转为 error 对象，service 固定 `platform-app` |
-| 日志配置 | `services/platform-java/src/main/resources/log4j2-spring.xml` | Console Appender 使用 `JsonLogLayout service="platform-app"`；插件注册由 `log4j-core` annotationProcessor 生成，不使用 `packages` 扫描 |
+| 日志配置 | `services/platform-java/src/main/resources/log4j2-spring.yaml` | Console Appender 使用 `JsonLogLayout service="platform-app"`；插件注册由 `log4j-core` annotationProcessor 生成，不使用 `packages` 扫描 |
 | 追踪过滤器 | `services/platform-java/src/main/java/com/wcow/platform/web/TraceContextWebFilter.java` | 最高优先级 WebFilter，解析/生成追踪上下文，写 exchange 属性与响应头，`doFinally` 记录访问日志 |
 | 日志上下文助手 | `services/platform-java/src/main/java/com/wcow/platform/logging/TraceContextLog.java` | Reactor 回调中显式 put/clear ThreadContext，避免线程切换丢上下文 |
 | 异常处理 | `services/platform-java/src/main/java/com/wcow/platform/web/PlatformExceptionHandler.java` | 统一异常处理，从请求上下文回填 `ErrorDto.traceId`；4xx 不额外记录 ERROR，5xx 与未预期异常记录带 traceId、step、error 的 ERROR 日志 |
@@ -77,7 +77,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 | 代理控制器 | `services/platform-java/src/main/java/com/wcow/platform/gateway/proxy/McpProxyController.java` | 读取 exchange 追踪上下文，错误响应与错误日志使用同 traceId |
 | 错误归一 | `services/platform-java/src/main/java/com/wcow/platform/gateway/error/McpErrorNormalizer.java` | 全部归一化方法接收 traceId，禁止内部随机生成 |
 | LLM 工具 | `services/platform-java/src/main/java/com/wcow/platform/gateway/llm/LlmToolController.java` | JSON-RPC 错误与 `tools/call` 错误载体回填请求 traceId |
-| 构建约束 | 根 `build.gradle` | 全局排除 Logback 与 `spring-boot-starter-logging`，引入 `spring-boot-starter-log4j2` |
+| 构建约束 | 根 `build.gradle` | 全局排除 Logback 与 `spring-boot-starter-logging`，引入 `spring-boot-starter-log4j2` 与支持 YAML 配置的 `com.fasterxml.jackson.dataformat:jackson-dataformat-yaml` |
 | 启动输出 | `services/platform-java/src/main/resources/application.yml` | `spring.main.banner-mode: off`，避免非 JSON 启动横幅 |
 
 ### 4.2 orchestrator（Python / FastAPI）
@@ -135,7 +135,7 @@ OpenObserve UI / HTTP 查询 API（按时间或 traceId+step 检索）
 
 | 服务 | 配置位置 | 解析入口 | 优先级与默认值 |
 | --- | --- | --- | --- |
-| platform-app | `log4j2-spring.xml` Root 级别引用 `${sys:wcow.log.level:-INFO}` | `PlatformApplication.main` 调用 `LogLevelResolver.apply()` | `WCOW_LOG_LEVEL`，未设置或非法回退 `INFO` |
+| platform-app | `log4j2-spring.yaml` Root 级别引用 `${sys:wcow.log.level:-INFO}` | `PlatformApplication.main` 调用 `LogLevelResolver.apply()` | `WCOW_LOG_LEVEL`，未设置或非法回退 `INFO` |
 | orchestrator | `logging_setup.py` 的 `configure_logging` 设置 root 级别 | `resolve_log_level` | 同上 |
 | mcp-intel | `logging_setup.py` 的 `configure_logging` 设置 root 级别 | `resolve_log_level` | 同上 |
 | mcp-code | `internal/logging/logging.go` 的 `New` 使用 `slog.LevelVar` | `ResolveLevel` | 同上 |

@@ -90,7 +90,7 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 
 级别判定按"对谁有什么行动价值"分级，不按代码位置、开发者主观感受或临时调试习惯选择。`log.schema.json` 仅允许 `DEBUG`、`INFO`、`WARN`、`ERROR` 四级，各服务阈值由环境变量 `WCOW_LOG_LEVEL` 控制，默认 `INFO`，服务启动时在 INFO 日志中输出当前生效级别。
 
-实现位置：Java 在 `log4j2-spring.xml` 通过系统属性 `wcow.log.level` 设置 Root 级别，启动入口调用 `platform-java` 的 `LogLevelResolver` 解析 `WCOW_LOG_LEVEL` 并写入；Python 在 `logging_setup.py` 的 `resolve_log_level` 与 `configure_logging`；Go 在 `internal/logging/logging.go` 的 `ResolveLevel` 与 `New`；Rust 在 `src/logging.rs` 的 `resolve_log_filter_from` 与 `init_logging`（优先级 `WCOW_LOG_LEVEL` > `RUST_LOG` > `info`）；Web 在 `server-log-format.mjs` 的 `resolveLogLevel`/`shouldLog` 与 `server-logger.mjs` 加载时输出。
+实现位置：Java 在 `log4j2-spring.yaml` 通过系统属性 `wcow.log.level` 设置 Root 级别，启动入口调用 `platform-java` 的 `LogLevelResolver` 解析 `WCOW_LOG_LEVEL` 并写入；Python 在 `logging_setup.py` 的 `resolve_log_level` 与 `configure_logging`；Go 在 `internal/logging/logging.go` 的 `ResolveLevel` 与 `New`；Rust 在 `src/logging.rs` 的 `resolve_log_filter_from` 与 `init_logging`（优先级 `WCOW_LOG_LEVEL` > `RUST_LOG` > `info`）；Web 在 `server-log-format.mjs` 的 `resolveLogLevel`/`shouldLog` 与 `server-logger.mjs` 加载时输出。
 
 | 级别 | 定位 | 必须使用的场景 | 禁止使用的场景 |
 | --- | --- | --- | --- |
@@ -124,3 +124,11 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 - 仅开发或测试期使用的依赖放入开发依赖组（Python `[dependency-groups].dev`、Web `devDependencies`、Gradle `testImplementation`），不得进入运行时依赖。
 - 已无引用的依赖必须移除；新增依赖前核对传递依赖，排除未使用、重复或冲突的传递依赖。
 - Java 侧版本由根 `build.gradle` 的 Spring Boot 插件与 dependency-management 统一管理，构建脚本不写依赖版本号。
+
+## 9. 配置格式规则
+
+- 可使用 YAML（`.yml`、`.yaml`）表达的配置一律使用 YAML，不使用 XML。
+- 仅目标框架、工具或库不支持 YAML 配置时允许使用 XML，并在对应模块文档记录原因。
+- 扩展名沿用目标工具约定，不因本规则重命名已有 YAML 文件。
+- 解析 YAML 配置所需的依赖按第 8 节规则引入，Java 侧版本由 Spring Boot BOM 管理，构建脚本不写版本号。
+- 全仓检查命令：`git ls-files | grep -i '\.xml$'`，输出必须为空或仅为工具不支持 YAML 的配置文件。

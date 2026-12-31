@@ -55,7 +55,7 @@ platform-java/
     │   │   └── web/{TraceContextWebFilter.java,PlatformExceptionHandler.java,IdempotencyWebFilter.java}
     │   └── resources/
     │       ├── application.yml                    # 端口 8080、关闭 banner、数据源、Redis、JWT、上游地址、仅暴露 health
-    │       └── log4j2-spring.xml                  # Root 级别引用 wcow.log.level，Console 使用 JsonLogLayout
+    │       └── log4j2-spring.yaml                 # Root 级别引用 wcow.log.level，Console 使用 JsonLogLayout
     └── test/java/com/wcow/platform/
         ├── architecture/{ArchitectureTest.java,ErrorCodeContractTest.java,ToolCatalogContractTest.java}
         ├── common/trace/TraceContextDtoTest.java
@@ -73,7 +73,7 @@ platform-java/
 
 ## 3. 关键入口与处理流程
 
-- 启动入口 `PlatformApplication.main`：读取 `WCOW_LOG_LEVEL` 原始值，调用 `LogLevelResolver.apply()` 写入系统属性 `wcow.log.level`；非法值先输出 WARN（提示回退 INFO），再输出 INFO 日志“日志级别已生效: `<级别>`”，最后执行 `SpringApplication.run`。
+- 启动入口 `PlatformApplication.main`：读取 `WCOW_LOG_LEVEL` 原始值，调用 `LogLevelResolver.apply()` 写入系统属性 `wcow.log.level`；创建 `SpringApplication` 并注册监听 `ApplicationEnvironmentPreparedEvent` 的启动日志监听器，在日志系统初始化后执行，非法值先输出 WARN（提示回退 INFO），再输出 INFO 日志“日志级别已生效: `<级别>`”，随后调用 `application.run`。
 - 请求流程：`TraceContextWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE)`）读取 `X-Trace-Id`（缺失或空白生成去连字符 32 位 UUID）与 `X-Trace-Step`（缺失、非法或小于 1 归一为 1），写入 exchange 属性 `wcow.traceContext` 与响应头；`doFinally` 按状态码记录访问日志（`request completed method=... path=... status=... durationMs=...`）；`/api/v1/health` 与 `/actuator/health` 状态码小于 400 时不输出访问日志。
 - 幂等流程：`IdempotencyWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE + 5)`）仅拦截携带 `Idempotency-Key` 的 POST，校验 key 长度 1 到 64 且仅含 `[A-Za-z0-9_-]`；命中 `wcow:idem:{key}` 时按缓存 JSON 重放首次状态码、Location 与响应体；未命中时用 `ServerHttpResponseDecorator` 捕获响应并在状态码小于 500 时写入缓存（TTL 24 小时），写缓存失败仅记 ERROR 日志不影响本次响应。
 - 鉴权流程：`AuthWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE + 10)`）按 `AuthPaths` 白名单放行 `/api/v1/health`、`/actuator/health`、`/mcp/**`、`POST /api/v1/users`、`POST /api/v1/sessions`、`PATCH /api/v1/sessions/current`；白名单携带 Authorization 时仅做忽略过期的签名解析写入 `SubjectContext`，失败只记 DEBUG；受保护请求提取 Authorization（兼容 `Bearer ` 大小写不敏感与裸 token），调用 `SessionService#auth` 校验令牌签名、过期时间与 Redis 会话版本，通过后写入 `SubjectContext.ATTRIBUTE_USER_ID`，失败由过滤器直接写 401/500 的 `ErrorDto`。
@@ -118,7 +118,7 @@ platform-java/
 
 ## 5. 依赖关系
 
-- 运行时：Spring Boot WebFlux、Spring Boot Validation、Spring Boot Actuator、Spring Boot Data Redis、Spring Security Crypto、PostgreSQL JDBC 驱动、MyBatis-Plus Spring Boot 4 Starter 3.5.19 与 mybatis-plus-jsqlparser 3.5.19、Reactor Netty、Log4j2（全局排除 Logback 与 `spring-boot-starter-logging`，排除 Netty 原生库以使用 JDK NIO）。
+- 运行时：Spring Boot WebFlux、Spring Boot Validation、Spring Boot Actuator、Spring Boot Data Redis、Spring Security Crypto、PostgreSQL JDBC 驱动、MyBatis-Plus Spring Boot 4 Starter 3.5.19 与 mybatis-plus-jsqlparser 3.5.19、Reactor Netty、Log4j2、Jackson 2 YAML（`jackson-dataformat-yaml`，解析 Log4j2 YAML 配置）（全局排除 Logback 与 `spring-boot-starter-logging`，排除 Netty 原生库以使用 JDK NIO）。
 - 测试：JUnit 5、Spring Boot Test、Reactor Test、ArchUnit 1.5.1、Mockito。
 - 包级依赖方向：`common..`、`config..` 不依赖 `feature..` 与 `gateway..`；`feature/auth..` 仅依赖 `feature/user/api..`，`feature/team..` 仅依赖 `feature/project/api..`，`feature/project..` 仅依赖 `feature/team/api..`，`feature/user..` 与 `feature/health..` 不依赖其他 feature 包；`gateway..` 不依赖 `feature..` 与 `config..`；`web..` 与 `logging..` 只依赖 `common..`、Spring（含 Spring Data Redis）与 Log4j2。
 - 合并后不再存在 `platform-common`、`platform-app`、`platform-gateway` 三个 Gradle 子项目及其互相依赖。
@@ -152,7 +152,7 @@ platform-java/
 
 ## 7. 日志与错误处理
 
-- 日志框架：Log4j2，`log4j2-spring.xml` 的 Root 级别为 `${sys:wcow.log.level:-INFO}`，Console 使用 `JsonLogLayout service="platform-app"`；插件注册由 `log4j-core` annotationProcessor 生成，不使用 `packages` 扫描。
+- 日志框架：Log4j2，`log4j2-spring.yaml` 的 Root 级别为 `${sys:wcow.log.level:-INFO}`，Console 使用 `JsonLogLayout service="platform-app"`；插件注册由 `log4j-core` annotationProcessor 生成，不使用 `packages` 扫描。
 - 追踪上下文在 Reactor 回调中由 `TraceContextLog` 显式写入/清理 `ThreadContext`，避免线程切换丢字段。
 - 访问日志由 `TraceContextWebFilter` 记录：5xx 记 ERROR、4xx 记 WARN、其余记 INFO，带当前请求 `traceId` 与 `step`；`/api/v1/health`、`/actuator/health` 状态码小于 400 时不输出访问日志。
 - 业务异常通过 `PlatformException` 抛出，由 `PlatformExceptionHandler` 按 `ErrorCode` 映射状态码与 `retryable`；4xx 不额外记录 ERROR，5xx 与未预期异常记录带 `traceId`、`step`、`error` 的 ERROR 日志。
@@ -172,7 +172,7 @@ cd services/platform-java && ./gradlew bootJar --max-workers=1
 
 ## 9. 变更注意事项
 
-- 启动入口在 `SpringApplication.run` 之前调用 `LogLevelResolver.apply()`，`log4j2-spring.xml` 只读取系统属性 `wcow.log.level`，不要在 XML 中直接读取未规范化的环境变量。
+- 启动入口在 `SpringApplication.run` 之前调用 `LogLevelResolver.apply()`，`log4j2-spring.yaml` 只读取系统属性 `wcow.log.level`，不要在 YAML 中直接读取未规范化的环境变量。
 - 修改 `contracts/mcp/tools/*.json` 后必须执行 `uv run --package wcow-repo-tools wcow-tools generate-stubs` 重新生成 `ToolCatalogGen.java`，并运行 `generate-stubs --check` 校验一致性。
 - `ObjectMapper` 统一使用 `GatewayConfig` 提供的唯一 Bean，生产代码禁止 `new ObjectMapper()`。
 - `ProxyResult` 仅内部使用，不对外暴露；上游服务名白名单来自配置键，禁止拼接任意 URL。
