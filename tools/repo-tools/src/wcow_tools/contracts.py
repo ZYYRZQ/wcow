@@ -119,6 +119,9 @@ ALLOWED_SINGLETON_SEGMENTS = {"current", "health"}
 # 错误响应必须引用的公共错误 schema 相对路径后缀
 ERROR_SCHEMA_SUFFIX = "common/error.schema.json"
 
+# Apifox 目录分层规则：<服务目录名>/<feature 目录名>，至少两级，每段小写 kebab-case
+_APIFOX_FOLDER_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)+$")
+
 
 def load_tools(contracts_dir: Path) -> list[dict[str, Any]]:
     """加载全部 MCP 工具契约。
@@ -588,6 +591,12 @@ def _check_openapi(contracts_dir: Path) -> list[str]:
                 for field in ("operationId", "tags", "summary"):
                     if not operation.get(field):
                         errors.append(f"{label}: missing {field}")
+                # Apifox 目录分层：每个操作必须声明合法的多级目录路径
+                folder = operation.get("x-apifox-folder")
+                if not folder:
+                    errors.append(f"{label}: missing x-apifox-folder")
+                elif not isinstance(folder, str) or not _APIFOX_FOLDER_PATTERN.match(folder):
+                    errors.append(f"{label}: invalid x-apifox-folder")
                 responses = operation.get("responses") or {}
                 keys = {str(key) for key in responses} if isinstance(responses, dict) else set()
                 if not any(key.startswith("2") for key in keys):

@@ -9,6 +9,7 @@ import yaml
 from jsonschema import Draft202012Validator
 
 from wcow_tools.contracts import (
+    _APIFOX_FOLDER_PATTERN,
     ERROR_CODES,
     EVENT_TYPES,
     LOG_LEVELS,
@@ -16,6 +17,7 @@ from wcow_tools.contracts import (
     PAYLOAD_SCHEMAS,
     SERVICES,
     _check_logs,
+    _check_openapi,
     check_contracts,
     check_openapi_restful,
     load_tools,
@@ -112,12 +114,74 @@ def test_ct09_event_payload_mismatch_fails() -> None:
 def test_ct10_openapi_structure_and_restful() -> None:
     document = _load_openapi()
     assert str(document["openapi"]).startswith("3.1.")
+    operations = 0
     for path, item in document["paths"].items():
         for method, operation in item.items():
+            operations += 1
             responses = {str(key) for key in operation["responses"]}
             assert any(key.startswith("2") for key in responses), f"{method} {path}"
             assert "501" in responses, f"{method} {path}"
+            folder = operation.get("x-apifox-folder")
+            assert isinstance(folder, str) and _APIFOX_FOLDER_PATTERN.match(folder), (
+                f"{method} {path}: {folder}"
+            )
+    assert operations == 28
     assert check_openapi_restful(document) == []
+
+
+def _write_minimal_openapi(tmp_path: Path, folder: Any = None) -> Path:
+    operation: dict[str, Any] = {
+        "operationId": "getHealth",
+        "tags": ["health"],
+        "summary": "Health check",
+        "responses": {
+            "200": {"description": "ok"},
+            "501": {
+                "description": "not implemented",
+                "content": {
+                    "application/json": {
+                        "schema": {"$ref": "../common/error.schema.json"}
+                    }
+                },
+            },
+        },
+    }
+    if folder is not None:
+        operation["x-apifox-folder"] = folder
+    document = {
+        "openapi": "3.1.0",
+        "info": {"title": "Minimal", "version": "1.0.0"},
+        "servers": [{"url": "http://localhost:8080"}],
+        "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
+        "paths": {"/api/v1/health": {"get": operation}},
+    }
+    http_dir = tmp_path / "http"
+    http_dir.mkdir(parents=True, exist_ok=True)
+    path = http_dir / "openapi.yaml"
+    path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+def test_ct17_openapi_apifox_folder_rules(tmp_path: Path) -> None:
+    _write_minimal_openapi(tmp_path)
+    errors = _check_openapi(tmp_path)
+    assert any("missing x-apifox-folder" in error for error in errors)
+
+    _write_minimal_openapi(tmp_path, "platform-java")
+    errors = _check_openapi(tmp_path)
+    assert any("invalid x-apifox-folder" in error for error in errors)
+
+    _write_minimal_openapi(tmp_path, "Platform-Java/auth")
+    errors = _check_openapi(tmp_path)
+    assert any("invalid x-apifox-folder" in error for error in errors)
+
+    _write_minimal_openapi(tmp_path, "")
+    errors = _check_openapi(tmp_path)
+    assert any("missing x-apifox-folder" in error for error in errors)
+
+    _write_minimal_openapi(tmp_path, "platform-java/auth")
+    errors = _check_openapi(tmp_path)
+    assert not any("x-apifox-folder" in error for error in errors)
 
 
 def test_ct15_openapi_path_rules() -> None:

@@ -80,7 +80,7 @@
 
 ## 7. 契约测试要求
 
-- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则）、AsyncAPI。
+- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则与 `x-apifox-folder` 目录格式）、AsyncAPI。
 - 各服务契约测试读取 `WCOW_CONTRACTS_DIR`（缺省相对路径 `../../contracts`），与生成清单做深度比较。
 - 服务 stub 必须返回统一 `ErrorDto` 文本，`code=NOT_IMPLEMENTED`。
 

@@ -38,7 +38,7 @@ tools/repo-tools/
 ## 3. 关键入口与处理流程
 
 - `cli.py:main`：解析子命令并分发，仓库根目录优先读 `WCOW_REPO_ROOT`（默认当前目录），契约目录优先读 `WCOW_CONTRACTS_DIR`（默认 `<repo>/contracts`）；存在错误或违规时返回退出码 1，错误输出到 stderr。
-- `check-contracts` → `contracts.check_contracts`：校验工具契约（schema、文件名与 name 一致、去重、service 合法）、错误示例（schema、retryable 一致、错误码全覆盖）、事件示例（信封 + payload）、日志示例（schema、6 个 service 覆盖、trace/无 trace/error/附加字段四类场景）、AsyncAPI（3.0.0、`events.stream` 频道与六类消息）、OpenAPI（3.1.x、`bearerAuth`、server 地址、operationId/tags/summary、2xx 与 501、RESTful 路径规则）。
+- `check-contracts` → `contracts.check_contracts`：校验工具契约（schema、文件名与 name 一致、去重、service 合法）、错误示例（schema、retryable 一致、错误码全覆盖）、事件示例（信封 + payload）、日志示例（schema、6 个 service 覆盖、trace/无 trace/error/附加字段四类场景）、AsyncAPI（3.0.0、`events.stream` 频道与六类消息）、OpenAPI（3.1.x、`bearerAuth`、server 地址、operationId/tags/summary、2xx 与 501、RESTful 路径规则、`x-apifox-folder` 必填与多级目录格式）。
 - `generate-stubs` → `stub_gen.write_all` / `check_all`：按服务分组渲染并写入 `services/mcp-code-go/internal/contract/tools_gen.go`、`services/mcp-intel-python/src/wcow_mcp_intel/contract/tools_gen.py`、`services/mcp-sandbox-rust/src/contract/tools_gen.rs`、`services/platform-java/src/main/java/com/wcow/platform/gateway/contract/ToolCatalogGen.java`；`--check` 只比较不写盘，内容过期或缺失返回 1。
 - `test-hygiene` → `hygiene.scan`：扫描 Java/Python/Go/Rust/TS 测试文件，输出 `Violation(rule, file, symbol)` 并按文件与符号排序。
 - `smoke-compose` → `smoke.run`：经 `platform-app:8080` 对 mcp-code/mcp-intel/mcp-sandbox 完成 `initialize` 握手并校验工具数量（6/3/2），调用 mcp-code 的 `read_file` 校验 `isError=true` 且错误体 `code=NOT_IMPLEMENTED`，校验 `platform-app` 健康检查 200 与 Web 首页 6 个 `data-event-type` 节点。

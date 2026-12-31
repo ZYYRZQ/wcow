@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Wcow Platform API
-  version: 1.1.0
+  version: 1.2.0
   description: REST API contract for the wcow platform.
 servers:
   - url: http://localhost:8080
@@ -26,6 +26,7 @@ paths:
     get:
       operationId: getHealth
       tags: [health]
+      x-apifox-folder: platform-java/health
       summary: Health check
       security: []
       responses:
@@ -41,6 +42,7 @@ paths:
     post:
       operationId: createUser
       tags: [users]
+      x-apifox-folder: platform-java/user
       summary: Register a user
       security: []
       parameters:
@@ -71,6 +73,7 @@ paths:
     post:
       operationId: createSession
       tags: [sessions]
+      x-apifox-folder: platform-java/auth
       summary: Login by creating a session
       security: []
       parameters:
@@ -101,6 +104,7 @@ paths:
     patch:
       operationId: refreshCurrentSession
       tags: [sessions]
+      x-apifox-folder: platform-java/auth
       summary: Refresh current session token
       requestBody:
         required: true
@@ -124,6 +128,7 @@ paths:
     delete:
       operationId: deleteCurrentSession
       tags: [sessions]
+      x-apifox-folder: platform-java/auth
       summary: Logout current session
       responses:
         '204':
@@ -136,6 +141,7 @@ paths:
     get:
       operationId: listTeams
       tags: [teams]
+      x-apifox-folder: platform-java/team
       summary: List teams
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -157,6 +163,7 @@ paths:
     post:
       operationId: createTeam
       tags: [teams]
+      x-apifox-folder: platform-java/team
       summary: Create a team
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -188,6 +195,7 @@ paths:
     get:
       operationId: getTeam
       tags: [teams]
+      x-apifox-folder: platform-java/team
       summary: Get a team
       parameters:
         - $ref: '#/components/parameters/TeamId'
@@ -209,6 +217,7 @@ paths:
     patch:
       operationId: updateTeam
       tags: [teams]
+      x-apifox-folder: platform-java/team
       summary: Update a team
       parameters:
         - $ref: '#/components/parameters/TeamId'
@@ -238,6 +247,7 @@ paths:
     delete:
       operationId: deleteTeam
       tags: [teams]
+      x-apifox-folder: platform-java/team
       summary: Delete a team
       parameters:
         - $ref: '#/components/parameters/TeamId'
@@ -256,6 +266,7 @@ paths:
     post:
       operationId: createInvitation
       tags: [invitations]
+      x-apifox-folder: platform-java/team
       summary: Generate an invitation code
       parameters:
         - $ref: '#/components/parameters/TeamId'
@@ -290,6 +301,7 @@ paths:
     post:
       operationId: createTeamMembership
       tags: [team-memberships]
+      x-apifox-folder: platform-java/team
       summary: Join a team with an invitation code
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -323,6 +335,7 @@ paths:
     delete:
       operationId: deleteTeamMember
       tags: [teams]
+      x-apifox-folder: platform-java/team
       summary: Remove a team member
       parameters:
         - $ref: '#/components/parameters/TeamId'
@@ -342,6 +355,7 @@ paths:
     get:
       operationId: listProjects
       tags: [projects]
+      x-apifox-folder: platform-java/project
       summary: List projects
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -363,6 +377,7 @@ paths:
     post:
       operationId: createProject
       tags: [projects]
+      x-apifox-folder: platform-java/project
       summary: Create a project
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -394,6 +409,7 @@ paths:
     get:
       operationId: getProject
       tags: [projects]
+      x-apifox-folder: platform-java/project
       summary: Get a project
       parameters:
         - $ref: '#/components/parameters/ProjectId'
@@ -415,6 +431,7 @@ paths:
     patch:
       operationId: updateProject
       tags: [projects]
+      x-apifox-folder: platform-java/project
       summary: Update a project
       parameters:
         - $ref: '#/components/parameters/ProjectId'
@@ -444,6 +461,7 @@ paths:
     delete:
       operationId: deleteProject
       tags: [projects]
+      x-apifox-folder: platform-java/project
       summary: Delete a project
       parameters:
         - $ref: '#/components/parameters/ProjectId'
@@ -462,6 +480,7 @@ paths:
     get:
       operationId: listTasks
       tags: [tasks]
+      x-apifox-folder: platform-java/tasks
       summary: List tasks
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -491,6 +510,7 @@ paths:
     post:
       operationId: createTask
       tags: [tasks]
+      x-apifox-folder: platform-java/tasks
       summary: Start a task
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -524,6 +544,7 @@ paths:
     get:
       operationId: getTask
       tags: [tasks]
+      x-apifox-folder: platform-java/tasks
       summary: Get a task
       parameters:
         - $ref: '#/components/parameters/TaskId'
@@ -545,6 +566,7 @@ paths:
     delete:
       operationId: deleteTask
       tags: [tasks]
+      x-apifox-folder: platform-java/tasks
       summary: Abort a task
       parameters:
         - $ref: '#/components/parameters/TaskId'
@@ -567,6 +589,7 @@ paths:
     post:
       operationId: createTaskApproval
       tags: [approvals]
+      x-apifox-folder: platform-java/approvals
       summary: Submit a human approval decision
       parameters:
         - $ref: '#/components/parameters/TaskId'
@@ -603,6 +626,7 @@ paths:
     get:
       operationId: listTaskEvents
       tags: [events]
+      x-apifox-folder: platform-java/events
       summary: List task events after a sequence cursor
       parameters:
         - $ref: '#/components/parameters/TaskId'
@@ -639,6 +663,7 @@ paths:
     get:
       operationId: listAuditEvents
       tags: [audit-events]
+      x-apifox-folder: platform-java/audit-events
       summary: List audit events
       parameters:
         - name: cursor
@@ -671,6 +696,7 @@ paths:
     get:
       operationId: getTaskMetrics
       tags: [metrics]
+      x-apifox-folder: platform-java/metrics
       summary: Get pre-aggregated task metrics
       responses:
         '200':
@@ -689,6 +715,7 @@ paths:
     post:
       operationId: postMcpService
       tags: [mcp]
+      x-apifox-folder: platform-java/gateway
       summary: MCP protocol endpoint for a backend service
       parameters:
         - name: service
@@ -731,6 +758,7 @@ paths:
     post:
       operationId: postMcpLlm
       tags: [mcp]
+      x-apifox-folder: platform-java/gateway
       summary: MCP protocol endpoint for llm_chat
       requestBody:
         required: true

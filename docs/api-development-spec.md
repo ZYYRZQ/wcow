@@ -62,3 +62,27 @@
 - 忽略清单：`POST /mcp/mcp-code`、`POST /mcp/mcp-intel`、`POST /mcp/mcp-sandbox`，不参与差异判定。
 - 删除处理：本地契约删除接口后 Apifox 端多余接口由开放 API 无法删除（无列表与删除端点），`check` 报 `extra` 后人工在 Apifox 客户端删除。
 - Apifox 端禁止手工编辑接口定义，`contracts/http/openapi.yaml` 为唯一事实源。
+
+### 11.1 目录分层规则
+
+- 每个 operation 必须声明 `x-apifox-folder`，值为 `<服务目录名>/<feature 目录名>`，至少两级，每段为小写 kebab-case（`^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)+$`）。
+- 目录不参与 `apifox check` 比对；每次 `apifox sync` 覆盖导入时按 `x-apifox-folder` 同步接口所属目录。
+- 映射表（按 tag）：
+
+| tag | x-apifox-folder |
+| --- | --- |
+| health | platform-java/health |
+| users | platform-java/user |
+| sessions | platform-java/auth |
+| teams | platform-java/team |
+| invitations | platform-java/team |
+| team-memberships | platform-java/team |
+| projects | platform-java/project |
+| tasks | platform-java/tasks |
+| approvals | platform-java/approvals |
+| events | platform-java/events |
+| audit-events | platform-java/audit-events |
+| metrics | platform-java/metrics |
+| mcp | platform-java/gateway |
+
+- 未实现 feature 的 tag 目录暂用 tag 名，代码 feature 目录落地后更新本表与 `openapi.yaml`。
