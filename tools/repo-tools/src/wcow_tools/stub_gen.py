@@ -21,8 +21,7 @@ GO_REL = "services/mcp-code-go/internal/contract/tools_gen.go"
 PY_REL = "services/mcp-intel-python/src/wcow_mcp_intel/contract/tools_gen.py"
 RS_REL = "services/mcp-sandbox-rust/src/contract/tools_gen.rs"
 JAVA_REL = (
-    "services/platform-java/platform-gateway/src/main/java/com/wcow/platform/gateway/"
-    "contract/ToolCatalogGen.java"
+    "services/platform-java/src/main/java/com/wcow/platform/gateway/contract/ToolCatalogGen.java"
 )
 
 

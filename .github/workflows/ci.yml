@@ -132,9 +132,9 @@ jobs:
           printf 'ZO_ROOT_USER_EMAIL=root@wcow.local\nZO_ROOT_USER_PASSWORD=%sAa1!\n' "$(openssl rand -hex 16)" > infra/secrets/openobserve.env
       # 构建并后台启动全部服务，--wait 等待所有健康检查通过
       - run: docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
-      # 扫描 7 个业务服务启动日志，出现 WARN、Warning、DeprecationWarning 即失败
+      # 扫描 6 个业务服务启动日志，出现 WARN、Warning、DeprecationWarning 即失败
       - run: |
-          docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml logs --no-color platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox web > "$RUNNER_TEMP/compose-startup.log"
+          docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml logs --no-color platform-app orchestrator mcp-code mcp-intel mcp-sandbox web > "$RUNNER_TEMP/compose-startup.log"
           if grep -nE "WARN|Warning|DeprecationWarning" "$RUNNER_TEMP/compose-startup.log"; then exit 1; fi
       - run: uv run --package wcow-repo-tools wcow-tools smoke-compose
       # 无论成功与否都清理容器、数据卷与测试日志目录
@@ -157,10 +157,7 @@ jobs:
         include:
           - service: platform-app
             context: services/platform-java
-            dockerfile: services/platform-java/platform-app/Dockerfile
-          - service: platform-gateway
-            context: services/platform-java
-            dockerfile: services/platform-java/platform-gateway/Dockerfile
+            dockerfile: services/platform-java/Dockerfile
           - service: orchestrator
             context: .
             dockerfile: services/orchestrator-python/Dockerfile

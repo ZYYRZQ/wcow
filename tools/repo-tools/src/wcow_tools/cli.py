@@ -67,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     generate.add_argument("--check", action="store_true")
     subparsers.add_parser("test-hygiene")
     smoke_parser = subparsers.add_parser("smoke-compose")
-    smoke_parser.add_argument("--gateway-url", default="http://localhost:8081")
+    smoke_parser.add_argument("--gateway-url", default="http://localhost:8080")
     smoke_parser.add_argument("--platform-url", default="http://localhost:8080")
     smoke_parser.add_argument("--web-url", default="http://localhost:3000")
     watch_parser = subparsers.add_parser("ci-watch")

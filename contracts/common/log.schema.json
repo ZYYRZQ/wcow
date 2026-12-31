@@ -22,7 +22,6 @@
       "type": "string",
       "enum": [
         "platform-app",
-        "platform-gateway",
         "orchestrator",
         "mcp-code",
         "mcp-intel",

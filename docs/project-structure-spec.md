@@ -20,15 +20,13 @@ wcow/
 │   └── http/openapi.yaml
 ├── docs/                                  # SDD 规范文档
 │   ├── logging-spec.md                    # 日志框架设计规范
-│   └── modules/                           # 12 个模块详细文档
+│   └── modules/                           # 10 个模块详细文档
 ├── tools/repo-tools/                      # wcow-tools 契约/生成/卫生/冒烟/CI 监测工具
 │   ├── src/wcow_tools/
 │   └── tests/
 ├── services/
-│   ├── platform-java/                     # Gradle 多项目
-│   │   ├── platform-common/
-│   │   ├── platform-app/
-│   │   └── platform-gateway/
+│   ├── platform-java/                     # Gradle 单项目（单一 JAR 与进程）
+│   │   └── src/main/java/com/wcow/platform/
 │   ├── mcp-code-go/
 │   │   ├── cmd/mcp-code/main.go
 │   │   └── internal/{contract,logging,server,tools}/
@@ -55,25 +53,22 @@ wcow/
 
 | 服务 | 语言 | 端口 | 职责 |
 | --- | --- | --- | --- |
-| `platform-app` | Java | 8080 | 平台业务入口，健康检查与统一错误处理 |
-| `platform-gateway` | Java | 8081 | `/mcp/{service}` 代理、错误归一化、`/mcp/llm` 协议桩 |
+| `platform-app` | Java | 8080 | 平台业务入口，健康检查、统一错误处理、`/mcp/{service}` 代理、错误归一化与 `/mcp/llm` 协议桩 |
 | `orchestrator` | Python | 8000 | 任务编排，只暴露 `/health`，不直连 MCP |
 | `mcp-code` | Go | 9101 | 代码检索 MCP 工具清单与 stub |
 | `mcp-intel` | Python | 9102 | 代码理解 MCP 工具清单与 stub |
 | `mcp-sandbox` | Rust | 9103 | 沙箱执行 MCP 工具清单与 stub |
 | `web` | Next.js | 3000 | 前端事件流渲染 |
 
-- 编排层不直连 MCP，必须经网关。
+- 编排层不直连 MCP，必须经 `platform-app:8080/mcp/{service}`。
 - MCP 三服务仅加入内部网络，不映射宿主机端口。
-- 模型调用统一经网关 `/mcp/llm` 的 `llm_chat`。
+- 模型调用统一经 `platform-app:8080/mcp/llm` 的 `llm_chat`。
 
 ## 3. 模块与包命名
 
 | 模块 | 根包 / 模块路径 |
 | --- | --- |
-| `platform-common` | `com.wcow.platform.common`（`error`、`trace`、`logging`） |
-| `platform-app` | `com.wcow.platform.app`（`health`、`logging`、`web`） |
-| `platform-gateway` | `com.wcow.platform.gateway`（`config`、`contract`、`error`、`llm`、`logging`、`proxy`、`web`） |
+| `platform-java` | 单一项目包结构：`com.wcow.platform`（`PlatformApplication`、`common`、`app`、`gateway`、`logging`、`web`） |
 | `mcp-code` | `wcow/mcp-code-go/internal/...`：`internal/logging`、`internal/server`、`internal/tools`、`internal/contract` |
 | `mcp-intel` | `wcow_mcp_intel`：`app.py`、`middleware.py`、`stub.py`、`logging_setup.py`、`contract/`（`spec.py`、`tools_gen.py`） |
 | `mcp-sandbox` | crate `wcow-mcp-sandbox`：`src/main.rs`、`src/lib.rs`、`src/logging.rs`、`src/stub.rs`、`src/server.rs`、`src/contract` |
@@ -85,24 +80,24 @@ wcow/
 
 | 模块 | 允许依赖 | 禁止依赖 |
 | --- | --- | --- |
-| `platform-common` | JDK、JUnit（测试） | `platform-app`、`platform-gateway` |
-| `platform-app` | `platform-common`、Spring MVC | `platform-gateway` |
-| `platform-gateway` | `platform-common`、Spring WebFlux | `platform-app`（测试依赖 `platform-app` 仅用于 ArchUnit 扫描） |
-| `orchestrator` | FastAPI、uvicorn | 网关、MCP 服务 |
+| `platform-java` 的 `common..` | JDK、JUnit（测试） | `app..`、`gateway..` |
+| `platform-java` 的 `app..` | `common..`、Spring WebFlux | `gateway..` |
+| `platform-java` 的 `gateway..` | `common..`、Spring WebFlux | `app..` |
+| `platform-java` 的 `logging..` 与 `web..` | `common..`、Spring、Log4j2 | `app..`、`gateway..` |
+| `orchestrator` | FastAPI、uvicorn | 平台应用、MCP 服务 |
 | `mcp-*` | 各自 SDK | 其他 MCP 服务、平台服务 |
 | `web` | Next.js、React | 后端服务实现代码 |
 
 ```text
-platform-app ──> platform-common <── platform-gateway
+app ──> common <── gateway
+web / logging ──> common
 ```
 
 ## 5. 测试目录
 
 | 模块 | 测试目录 |
 | --- | --- |
-| `platform-common` | `src/test/java/com/wcow/platform/common/`（`trace/TraceContextDtoTest.java`） |
-| `platform-app` | `src/test/java/com/wcow/platform/app/`（`HealthControllerTest`、`TraceIdFilterTest`、`GlobalExceptionHandlerTest`、`logging/JsonLogLayoutTest`） |
-| `platform-gateway` | `src/test/java/com/wcow/platform/gateway/`、`src/test/java/com/wcow/platform/architecture/`（`ArchitectureTest`、`ErrorCodeContractTest`、`ToolCatalogContractTest`） |
+| `platform-java` | `src/test/java/com/wcow/platform/`：`common/trace/TraceContextDtoTest`、`app/HealthControllerTest`、`logging/JsonLogLayoutTest`、`web/TraceContextWebFilterTest`、`web/PlatformExceptionHandlerTest`、`gateway/McpProxyControllerTest`、`gateway/LlmToolControllerTest`、`gateway/McpProxyClientTest`、`gateway/McpErrorNormalizerTest`、`architecture/ArchitectureTest`、`architecture/ErrorCodeContractTest`、`architecture/ToolCatalogContractTest`、`support/LogCapture` |
 | `mcp-code-go` | 与源码同包的 `*_test.go`：`internal/logging/logging_test.go`、`internal/server/server_test.go`、`internal/server/trace_test.go`、`internal/contract/contract_test.go` |
 | `mcp-intel-python` | `tests/`（`test_health.py`、`test_logging.py`、`test_tools.py`、`test_contract.py`） |
 | `mcp-sandbox-rust` | `src/logging.rs` 内 `#[cfg(test)]`、`src/server.rs` 内 `#[cfg(test)]`、`tests/`（`contract_test.rs`、`health_test.rs`、`main_error_test.rs`） |
@@ -112,9 +107,9 @@ platform-app ──> platform-common <── platform-gateway
 
 ## 6. ArchUnit 规则清单
 
-1. `platform-common` 不依赖 `platform-app` 与 `platform-gateway`。
-2. `platform-app` 不依赖 `platform-gateway`。
-3. `platform-gateway` 不依赖 `platform-app`。
+1. `com.wcow.platform.common..` 不依赖 `com.wcow.platform.app..` 与 `com.wcow.platform.gateway..`。
+2. `com.wcow.platform.app..` 不依赖 `com.wcow.platform.gateway..`。
+3. `com.wcow.platform.gateway..` 不依赖 `com.wcow.platform.app..`。
 4. `ErrorCode` 枚举名称集合等于 `contracts/common/error.schema.json` 的 `code` 枚举。
 5. `ToolCatalogGen.SERVICE_TOOLS` 与 `contracts/mcp/tools` 按 service 分组结果一致。
 

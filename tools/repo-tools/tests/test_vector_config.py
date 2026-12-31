@@ -19,7 +19,6 @@ VECTOR_CONFIG = REPO_ROOT / "infra" / "vector" / "vector.yaml"
 LOG_SCHEMA = REPO_ROOT / "contracts" / "common" / "log.schema.json"
 BUSINESS_SERVICES = (
     "platform-app",
-    "platform-gateway",
     "orchestrator",
     "mcp-code",
     "mcp-intel",
@@ -74,6 +73,7 @@ def test_i01_vector_config_pipeline() -> None:
     schema = json.loads(LOG_SCHEMA.read_text(encoding="utf-8"))
     assert whitelist == set(schema["properties"]["service"]["enum"])
     assert whitelist == set(BUSINESS_SERVICES)
+    assert "platform-gateway" not in whitelist
 
     sink = config["sinks"]["openobserve_logs"]
     assert sink["type"] == "http"
@@ -90,10 +90,11 @@ def test_i01_vector_config_pipeline() -> None:
 
 
 def test_i02_compose_services_network_and_logging() -> None:
-    """I-02：校验 12 个服务、网络归属、端口、标签、凭据挂载、日志轮转与时区。"""
+    """I-02：校验 11 个服务、网络归属、端口、标签、凭据挂载、日志轮转与时区。"""
     base = _load_yaml(COMPOSE_DIR / "docker-compose.yml")
     services = base["services"]
-    assert len(services) == 12
+    assert len(services) == 11
+    assert "platform-gateway" not in services
     assert {"openobserve", "vector"}.issubset(services)
     assert services["openobserve"]["networks"] == ["wcow-internal"]
     assert services["vector"]["networks"] == ["wcow-internal"]

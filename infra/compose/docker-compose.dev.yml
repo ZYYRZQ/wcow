@@ -38,9 +38,6 @@ services:
   platform-app:
     environment:
       WCOW_ENV: dev
-  platform-gateway:
-    environment:
-      WCOW_ENV: dev
   orchestrator:
     environment:
       WCOW_ENV: dev

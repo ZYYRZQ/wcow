@@ -1,4 +1,4 @@
-# Vector 采集配置：从 Docker 容器日志采集 7 个业务服务日志并转发到 OpenObserve
+# Vector 采集配置：从 Docker 容器日志采集 6 个业务服务日志并转发到 OpenObserve
 api:
   enabled: true
   address: "0.0.0.0:8686"
@@ -17,7 +17,7 @@ transforms:
     inputs:
       - docker_logs
     source: |
-      allowed = ["platform-app", "platform-gateway", "orchestrator", "mcp-code", "mcp-intel", "mcp-sandbox", "web"]
+      allowed = ["platform-app", "orchestrator", "mcp-code", "mcp-intel", "mcp-sandbox", "web"]
       service = to_string(.label."wcow.service") ?? ""
       if !includes(allowed, service) {
         abort

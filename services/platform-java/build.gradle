@@ -1,72 +1,95 @@
-// 根构建脚本：集中声明所有子模块共享的插件版本、Java 版本、测试与代码格式化配置。
-// 依赖版本由 Spring Boot BOM 统一管理，子模块脚本不写版本号。
+// 根构建脚本：单一 Gradle 项目直接应用 Java、Spring Boot、依赖管理与 Spotless 插件。
+// 依赖版本由 Spring Boot BOM 统一管理，构建脚本不写版本号。
 plugins {
-    // Java 基础插件，供所有子模块应用
+    // Java 基础插件
     id 'java'
-    // Spring Boot 插件在此声明但不应用，由 platform-app 与 platform-gateway 子模块按需应用
-    id 'org.springframework.boot' version '4.0.11' apply false
-    // Spring 依赖管理插件，由 subprojects 统一应用以导入 Spring Boot BOM
-    id 'io.spring.dependency-management' version '1.1.7' apply false
-    // Spotless 代码格式化插件，由 subprojects 统一应用
-    id 'com.diffplug.spotless' version '8.12.0' apply false
+    // Spring Boot 插件：产出单一可执行 JAR 并启用 WebFlux 自动配置
+    id 'org.springframework.boot' version '4.0.11'
+    // Spring 依赖管理插件：导入 Spring Boot BOM 统一管理依赖版本
+    id 'io.spring.dependency-management' version '1.1.7'
+    // Spotless 代码格式化插件
+    id 'com.diffplug.spotless' version '8.12.0'
 }
 
-// 所有模块共享的 Maven 坐标
-allprojects {
-    group = 'com.wcow.platform'
-    version = '0.1.0'
+// Maven 坐标
+group = 'com.wcow.platform'
+version = '0.1.0'
+
+// 统一排除 Logback 及其桥接，确保日志统一由 Log4j2 实现；同时排除 Netty 原生库以使用 JDK NIO，避免 Java 25 原生访问告警
+configurations.configureEach {
+    exclude group: 'org.springframework.boot', module: 'spring-boot-starter-logging'
+    exclude group: 'ch.qos.logback', module: 'logback-classic'
+    exclude group: 'ch.qos.logback', module: 'logback-core'
+    exclude group: 'io.netty', module: 'netty-transport-native-epoll'
+    exclude group: 'io.netty', module: 'netty-codec-native-quic'
 }
 
-// 子模块共享的编译、测试与格式化配置
-subprojects {
-    // 所有子模块都应用 Java、依赖管理与 Spotless 插件
-    apply plugin: 'java'
-    apply plugin: 'io.spring.dependency-management'
-    apply plugin: 'com.diffplug.spotless'
-
-    // 统一排除 Logback 及其桥接，确保日志统一由 Log4j2 实现
-    configurations.configureEach {
-        exclude group: 'org.springframework.boot', module: 'spring-boot-starter-logging'
-        exclude group: 'ch.qos.logback', module: 'logback-classic'
-        exclude group: 'ch.qos.logback', module: 'logback-core'
+// 统一使用 Java 25 工具链编译与运行
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
     }
+}
 
-    // 统一使用 Java 25 工具链编译与运行
+// 编译任务统一使用 UTF-8 编码、Java 25 目标版本，并将弃用与未检查告警视为错误
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+    options.compilerArgs += ['-Xlint:deprecation', '-Xlint:unchecked', '-Werror']
+}
+
+dependencies {
+    // WebFlux 响应式 Web 能力，同时承接健康检查与 MCP 代理
+    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+    // 参数校验支持
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    // Actuator 健康端点
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // 日志实现：Log4j2，配合自定义 JSON Layout 输出统一日志结构
+    implementation 'org.springframework.boot:spring-boot-starter-log4j2'
+    // 编译期生成 Log4j2 自定义插件注册文件，避免运行时 package 扫描弃用告警
+    annotationProcessor 'org.apache.logging.log4j:log4j-core'
+    // 测试依赖：Spring Boot 测试支持
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // 测试依赖：Reactor 响应式测试工具
+    testImplementation 'io.projectreactor:reactor-test'
+    // 测试依赖：ArchUnit 架构约束测试
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
+}
+
+// Log4j2 注解处理器需要 GraalVM 元数据坐标，避免编译告警
+tasks.named('compileJava') {
+    options.compilerArgs += [
+        '-Alog4j.graalvm.groupId=com.wcow.platform',
+        '-Alog4j.graalvm.artifactId=platform-app'
+    ]
+}
+
+// 可执行 JAR 固定输出为 build/libs/platform-app.jar，供容器镜像与本地启动引用
+tasks.named('bootJar') {
+    archiveFileName = 'platform-app.jar'
+}
+
+// 测试任务统一使用 JUnit Platform，并注入契约目录系统属性
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    // 契约测试通过该系统属性定位仓库根目录下的 contracts 目录
+    systemProperty 'wcow.contracts.dir', "${projectDir}/../../contracts"
+    testLogging {
+        // 仅输出失败用例及完整异常堆栈
+        events 'failed'
+        exceptionFormat = 'full'
+    }
+}
+
+// 代码格式化规则：排除生成文件，使用 Google Java 格式并清理未使用导入与行尾空白
+spotless {
     java {
-        toolchain {
-            languageVersion = JavaLanguageVersion.of(25)
-        }
-    }
-
-    // 所有 Java 编译任务统一使用 UTF-8 编码并指定 Java 25 目标版本
-    tasks.withType(JavaCompile).configureEach {
-        options.encoding = 'UTF-8'
-        options.release = 25
-        // 开启弃用与未检查告警，并将任何编译告警视为错误
-        options.compilerArgs += ['-Xlint:deprecation', '-Xlint:unchecked', '-Werror']
-    }
-
-    // 所有测试任务统一使用 JUnit Platform，并注入契约目录系统属性
-    tasks.withType(Test).configureEach {
-        useJUnitPlatform()
-        // 契约测试通过该系统属性定位仓库根目录下的 contracts 目录
-        systemProperty 'wcow.contracts.dir', "${rootDir}/../../contracts"
-        testLogging {
-            // 仅输出失败用例及完整异常堆栈
-            events 'failed'
-            exceptionFormat = 'full'
-        }
-    }
-
-    // 代码格式化规则：排除生成文件，使用 Google Java 格式并清理未使用导入与行尾空白
-    spotless {
-        java {
-            // ToolCatalogGen 由 wcow-tools 生成，禁止格式化改动
-            targetExclude '**/ToolCatalogGen.java'
-            googleJavaFormat()
-            removeUnusedImports()
-            trimTrailingWhitespace()
-            endWithNewline()
-        }
+        // ToolCatalogGen 由 wcow-tools 生成，禁止格式化改动
+        targetExclude '**/ToolCatalogGen.java'
+        googleJavaFormat()
+        removeUnusedImports()
+        trimTrailingWhitespace()
+        endWithNewline()
     }
 }

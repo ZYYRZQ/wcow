@@ -19,11 +19,11 @@
 - `AGENTS.md` 是总入口与目录索引：只写跨任务通用的硬性规则，不承载某一类任务的详细流程。
 - 某一类任务需要详细规则时写入 `docs/` 对应文档并在本节登记；新增规则先判断归属，通用写 `AGENTS.md`，专项写 `docs/`。
 - 每次修改任一文档后，必须检查 `AGENTS.md` 与 `docs/` 其他文档是否需要同步更新。
-- 12 篇模块详细文档统一存放在 `docs/modules/`，模块职责、路径或接口变化时同步更新对应文档。
+- 10 篇模块详细文档统一存放在 `docs/modules/`，模块职责、路径或接口变化时同步更新对应文档。
 
 | 任务类型 | 详细文档 |
 | --- | --- |
-| 模块详细文档（12 个模块） | [docs/modules/](docs/modules/) |
+| 模块详细文档（10 个模块） | [docs/modules/](docs/modules/) |
 | 目录结构、服务边界、模块命名、依赖方向、ArchUnit 规则、编码约束 | [docs/project-structure-spec.md](docs/project-structure-spec.md) |
 | 契约目录、错误码、事件、stub 生成与 `--check`、MCP 协议版本 | [docs/contract-spec.md](docs/contract-spec.md) |
 | 方案编写（七节结构、格式、测试边界与用例、TDD） | [docs/plan-development-spec.md](docs/plan-development-spec.md) |
@@ -74,4 +74,4 @@ pnpm --filter wcow-web test
 - 构建、测试、启动、运行全过程零警告：编译器、静态检查、包管理器、依赖库、容器启动日志出现 `WARN`、`Warning`、`DeprecationWarning` 均视为缺陷，必须修复根因后再提交。
 - 禁止使用启用或抑制开关掩盖警告：不得添加 `--enable-native-access`、`--no-warnings`、`-Wno-*`、`-Xlint:-*`、`PYTHONWARNINGS`、`RUSTFLAGS` 降级、`-D` 开关、`@SuppressWarnings("deprecation")`、`#[allow(deprecated)]`、`//nolint`、`# noqa`、`eslint-disable` 等；只能移除产生警告的调用、依赖或配置。
 - 禁止使用弃用能力：不得调用标记 `@Deprecated`、`deprecated`、`DeprecationWarning` 的 API、模块、导入路径或构建写法；依赖升级优先选择已迁移到新 API 的版本，无可用版本时锁定到未弃用的最后兼容版本，并在方案中记录版本与原因。
-- 门禁：Java `-Xlint:deprecation -Xlint:unchecked -Werror` 与 Gradle `org.gradle.warning.mode=fail`；Python `pytest -W error`；Go `go vet` 与 golangci-lint（含 staticcheck）；Rust `cargo clippy --all-targets -- -D warnings`；Web 启动命令禁止警告抑制参数；compose 冒烟在 `up --wait` 后扫描 7 个业务服务启动日志，命中 `WARN`、`Warning`、`DeprecationWarning` 即失败。
+- 门禁：Java `-Xlint:deprecation -Xlint:unchecked -Werror` 与 Gradle `org.gradle.warning.mode=fail`；Python `pytest -W error`；Go `go vet` 与 golangci-lint（含 staticcheck）；Rust `cargo clippy --all-targets -- -D warnings`；Web 启动命令禁止警告抑制参数；compose 冒烟在 `up --wait` 后扫描 6 个业务服务启动日志，命中 `WARN`、`Warning`、`DeprecationWarning` 即失败。

@@ -15,9 +15,7 @@
 
 | 模块 | 文档路径 |
 | --- | --- |
-| platform-common | `docs/modules/platform-common.md` |
-| platform-app | `docs/modules/platform-app.md` |
-| platform-gateway | `docs/modules/platform-gateway.md` |
+| platform-java | `docs/modules/platform-java.md` |
 | orchestrator-python | `docs/modules/orchestrator-python.md` |
 | mcp-intel-python | `docs/modules/mcp-intel-python.md` |
 | mcp-code-go | `docs/modules/mcp-code-go.md` |

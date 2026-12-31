@@ -10,14 +10,14 @@
 
 ## 2. Compose 启动
 
-- base：`infra/compose/docker-compose.yml`，项目名 `wcow`（容器名形如 `wcow-web-1`，test 环境由覆盖文件改为 `wcow-test`），12 个容器：`postgres`、`redis`、`rabbitmq`、`platform-app`、`platform-gateway`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`、`openobserve`、`vector`。
-- 网络：`wcow-edge`（web、platform-app、platform-gateway）与 `wcow-internal`（platform-app、platform-gateway、orchestrator、mcp-code、mcp-intel、mcp-sandbox、postgres、redis、rabbitmq、openobserve、vector）。
-- 7 个业务服务带 `wcow.service=<服务名>` 标签供 Vector 采集；全部 12 个服务统一 `TZ=Asia/Shanghai` 与 `json-file` 日志轮转（`max-size=10m`、`max-file=3`）。
-- 仅发布 `web:3000`、`platform-app:8080`、`platform-gateway:8081`；mcp 三服务无 `ports`。
-- 全部 12 个服务均配置 healthcheck，`depends_on` 依赖条件分两类：
-  - 中间件与上游就绪依赖使用 `condition: service_healthy`：`platform-app` → postgres/redis/rabbitmq；`platform-gateway` → mcp-code/mcp-intel/mcp-sandbox；`web` → platform-app；`orchestrator` → platform-gateway。
-  - 日志采集链路使用 `condition: service_started`：7 个业务服务 → vector、`vector` → openobserve；采集链路不阻塞业务启动，Vector 自带重连。
-- `up --wait` 会等待全部 12 个服务的 healthcheck 通过，与 `depends_on` 条件无关。
+- base：`infra/compose/docker-compose.yml`，项目名 `wcow`（容器名形如 `wcow-web-1`，test 环境由覆盖文件改为 `wcow-test`），11 个容器：`postgres`、`redis`、`rabbitmq`、`platform-app`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`、`openobserve`、`vector`。
+- 网络：`wcow-edge`（web、platform-app）与 `wcow-internal`（platform-app、orchestrator、mcp-code、mcp-intel、mcp-sandbox、postgres、redis、rabbitmq、openobserve、vector）。
+- 6 个业务服务带 `wcow.service=<服务名>` 标签供 Vector 采集；全部 11 个服务统一 `TZ=Asia/Shanghai` 与 `json-file` 日志轮转（`max-size=10m`、`max-file=3`）。
+- 仅发布 `web:3000`、`platform-app:8080`；mcp 三服务无 `ports`。
+- 全部 11 个服务均配置 healthcheck，`depends_on` 依赖条件分两类：
+  - 中间件与上游就绪依赖使用 `condition: service_healthy`：`platform-app` → postgres/redis/rabbitmq 与 mcp-code/mcp-intel/mcp-sandbox；`web` → platform-app；`orchestrator` → platform-app。
+  - 日志采集链路使用 `condition: service_started`：6 个业务服务 → vector、`vector` → openobserve；采集链路不阻塞业务启动，Vector 自带重连。
+- `up --wait` 会等待全部 11 个服务的 healthcheck 通过，与 `depends_on` 条件无关。
 
 ```bash
 docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
@@ -38,7 +38,7 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 | `RABBITMQ_DEFAULT_PASS` | RabbitMQ 密码 |
 | `WCOW_IMAGE_TAG` | 镜像标签，prod 使用 |
 | `WCOW_LOG_DIR` | 日志数据绑定目录，dev 为 `D:\project\wcow\logs`，test 为 `../../logs`，prod 为 `/var/log/wcow` |
-| `WCOW_LOG_LEVEL` | 7 个业务服务的日志级别阈值，可选 `DEBUG`/`INFO`/`WARN`/`ERROR`，未设置默认 `INFO`，非法值回退 `INFO` |
+| `WCOW_LOG_LEVEL` | 6 个业务服务的日志级别阈值，可选 `DEBUG`/`INFO`/`WARN`/`ERROR`，未设置默认 `INFO`，非法值回退 `INFO` |
 | `WCOW_DATA_DIR` | 中间件数据绑定目录，仅 dev 使用，为 `E:/software/wcow`，test 与 prod 不使用 |
 
 - 环境变量文件与 compose 同目录：`infra/compose/.env-dev`、`infra/compose/.env-test`、`infra/compose/.env-prod`，启动时通过 `--env-file` 指定。
@@ -57,7 +57,7 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 | `go` | gofmt 检查、golangci-lint、go test |
 | `rust` | cargo fmt --check、clippy -D warnings、cargo test |
 | `web` | pnpm lint、typecheck、test、build |
-| `compose-smoke` | compose up --build --wait、7 个业务服务启动日志零警告扫描（命中 `WARN`/`Warning`/`DeprecationWarning` 即失败）、smoke-compose、down -v |
+| `compose-smoke` | compose up --build --wait、6 个业务服务启动日志零警告扫描（命中 `WARN`/`Warning`/`DeprecationWarning` 即失败）、smoke-compose、down -v |
 | `images` | 仅 main 分支，构建并推送 ghcr 镜像，无部署步骤 |
 
 ## 5. 镜像构建推送规则
@@ -70,11 +70,11 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 
 - 日志框架总体架构、各服务实现结构、Vector 与 OpenObserve 配置详见 [docs/logging-spec.md](logging-spec.md)。
 - 所有服务日志输出 stdout 单行 JSON，遵守 `contracts/common/log.schema.json`：字段 `timestamp`、`level`、`service`、`logger`、`message`，可选 `traceId`、`step`、`error`，不输出 `env`。
-- 时间戳在日志打印时刻生成，固定 `+08:00` 毫秒格式；宿主机与全部 12 个容器统一时区 `Asia/Shanghai`，宿主机开启 NTP（Linux `systemd-timesyncd`/`chrony`，Windows `w32time`）。
+- 时间戳在日志打印时刻生成，固定 `+08:00` 毫秒格式；宿主机与全部 11 个容器统一时区 `Asia/Shanghai`，宿主机开启 NTP（Linux `systemd-timesyncd`/`chrony`，Windows `w32time`）。
 - 链路追踪通过 `X-Trace-Id` 与 `X-Trace-Step` 请求头透传：入口生成或复用 traceId，非法 step 归一为 1，下游调用 step 加 1；响应头回写同值，错误响应 `ErrorDto.traceId` 与当前请求一致。
 - Java 统一使用 Log4j2 与自定义 JSON Layout，排除 Logback；Go 使用 `log/slog` 自定义 Handler；Python 使用统一 `JsonFormatter`；Rust 使用 `tracing-subscriber` 自定义 `JsonLogFormatter`；Web 通过 `node --import ./server-logger.mjs` 包装 `console` 输出。
-- Vector 0.64.0 从 Docker 日志按 `wcow.service` 标签采集 7 个业务服务日志，解析 JSON 并附加 `containerName`，非 JSON 行生成 `level=ERROR`、`parseError=true` 的 fallback 结构，写入 OpenObserve v1.3.0 的 `wcow-logs` stream（OpenObserve 实际 stream 名为 `wcow_logs`）。
-- 存储：服务日志不落文件；Docker 容器日志由 `json-file` 按 10MB×3 轮转（单容器 30MB，12 容器合计不超过 360MB）；Vector 磁盘缓冲 `${WCOW_LOG_DIR}/vector` 上限 256MB，写满 `drop_newest`；OpenObserve 数据绑定 `${WCOW_LOG_DIR}/openobserve`，预算 20GB，保留 7 天（`ZO_COMPACT_DATA_RETENTION_DAYS=7`）。
+- Vector 0.64.0 从 Docker 日志按 `wcow.service` 标签采集 6 个业务服务日志，解析 JSON 并附加 `containerName`，非 JSON 行生成 `level=ERROR`、`parseError=true` 的 fallback 结构，写入 OpenObserve v1.3.0 的 `wcow-logs` stream（OpenObserve 实际 stream 名为 `wcow_logs`）。
+- 存储：服务日志不落文件；Docker 容器日志由 `json-file` 按 10MB×3 轮转（单容器 30MB，11 容器合计不超过 330MB）；Vector 磁盘缓冲 `${WCOW_LOG_DIR}/vector` 上限 256MB，写满 `drop_newest`；OpenObserve 数据绑定 `${WCOW_LOG_DIR}/openobserve`，预算 20GB，保留 7 天（`ZO_COMPACT_DATA_RETENTION_DAYS=7`）。
 - 压缩：OpenObserve 使用 Parquet 列式存储与 zstd 压缩（`ZO_COMPACT_PARQUET_COMPRESSION=zstd`），不自行实现哈夫曼编码，不生成 zip/tar 日志压缩包。
 - 查询：时间路线按 `timestamp` 升序浏览；业务路线按 `traceId` 过滤后 `ORDER BY "step" ASC, "timestamp" ASC`；OpenObserve 将字段名归一为小写，实际 SQL 使用 `traceid`。
 - 测试环境冒烟结束后删除 `logs/` 目录，避免测试日志残留；dev 日志保留在 `D:\project\wcow\logs`。
@@ -83,7 +83,7 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 
 级别判定按"对谁有什么行动价值"分级，不按代码位置、开发者主观感受或临时调试习惯选择。`log.schema.json` 仅允许 `DEBUG`、`INFO`、`WARN`、`ERROR` 四级，各服务阈值由环境变量 `WCOW_LOG_LEVEL` 控制，默认 `INFO`，服务启动时在 INFO 日志中输出当前生效级别。
 
-实现位置：Java 在 `log4j2-spring.xml` 通过系统属性 `wcow.log.level` 设置 Root 级别，启动入口调用 `platform-common` 的 `LogLevelResolver` 解析 `WCOW_LOG_LEVEL` 并写入；Python 在 `logging_setup.py` 的 `resolve_log_level` 与 `configure_logging`；Go 在 `internal/logging/logging.go` 的 `ResolveLevel` 与 `New`；Rust 在 `src/logging.rs` 的 `resolve_log_filter_from` 与 `init_logging`（优先级 `WCOW_LOG_LEVEL` > `RUST_LOG` > `info`）；Web 在 `server-log-format.mjs` 的 `resolveLogLevel`/`shouldLog` 与 `server-logger.mjs` 加载时输出。
+实现位置：Java 在 `log4j2-spring.xml` 通过系统属性 `wcow.log.level` 设置 Root 级别，启动入口调用 `platform-java` 的 `LogLevelResolver` 解析 `WCOW_LOG_LEVEL` 并写入；Python 在 `logging_setup.py` 的 `resolve_log_level` 与 `configure_logging`；Go 在 `internal/logging/logging.go` 的 `ResolveLevel` 与 `New`；Rust 在 `src/logging.rs` 的 `resolve_log_filter_from` 与 `init_logging`（优先级 `WCOW_LOG_LEVEL` > `RUST_LOG` > `info`）；Web 在 `server-log-format.mjs` 的 `resolveLogLevel`/`shouldLog` 与 `server-logger.mjs` 加载时输出。
 
 | 级别 | 定位 | 必须使用的场景 | 禁止使用的场景 |
 | --- | --- | --- | --- |
@@ -115,4 +115,4 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 - 依赖只开启实际用到的能力（如 Cargo features、starter 粒度），禁止全量特性。
 - 仅开发或测试期使用的依赖放入开发依赖组（Python `[dependency-groups].dev`、Web `devDependencies`、Gradle `testImplementation`），不得进入运行时依赖。
 - 已无引用的依赖必须移除；新增依赖前核对传递依赖，排除未使用、重复或冲突的传递依赖。
-- Java 侧版本由根 `build.gradle` 的 Spring Boot 插件与 dependency-management 统一管理，模块脚本不写版本号。
+- Java 侧版本由根 `build.gradle` 的 Spring Boot 插件与 dependency-management 统一管理，构建脚本不写依赖版本号。

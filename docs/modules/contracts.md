@@ -17,10 +17,10 @@
 contracts/
 ├── common/
 │   ├── error.schema.json               # ErrorDto 结构，code 枚举 16 项，additionalProperties=false
-│   ├── log.schema.json                 # 统一 JSON 日志结构，level 四级、service 七值
+│   ├── log.schema.json                 # 统一 JSON 日志结构，level 四级、service 六值
 │   └── examples/
 │       ├── errors.json                 # 错误码全覆盖样例
-│       └── logs.json                   # 7 服务、trace/无 trace/error/附加字段样例
+│       └── logs.json                   # 6 服务、trace/无 trace/error/附加字段样例
 ├── mcp/
 │   ├── tool.schema.json                # 工具描述符元 schema
 │   └── tools/                          # 12 个工具描述符
@@ -67,20 +67,20 @@ contracts/
 
 ## 5. 依赖关系
 
-- 被依赖方：`platform-common`（错误码一致性）、`platform-gateway`（工具目录一致性）、三个 MCP 服务（工具清单）、`web`（事件类型）、`repo-tools`（校验与生成）。
+- 被依赖方：`platform-java`（错误码与工具目录一致性）、三个 MCP 服务（工具清单）、`web`（事件类型）、`repo-tools`（校验与生成）。
 - 契约文件本身无运行时依赖，均为 JSON Schema、JSON 样例与 YAML 文档。
 
 ## 6. 对外契约与接口
 
 - 错误结构 `ErrorDto`：必填 `code`、`message`、`traceId`、`retryable`，可选 `details`；`code` 枚举与 `ErrorCode.java` 一致（16 项）。
-- 日志结构：必填 `timestamp`、`level`、`service`、`message`；可选 `logger`、成对的 `traceId`+`step`、`error`；禁止 `env` 字段；`service` 枚举 7 个业务服务。
+- 日志结构：必填 `timestamp`、`level`、`service`、`message`；可选 `logger`、成对的 `traceId`+`step`、`error`；禁止 `env` 字段；`service` 枚举 6 个业务服务。
 - MCP 工具：12 个描述符按服务分组——`mcp-code` 6 个、`mcp-intel` 3 个、`mcp-sandbox` 2 个、`gateway` 1 个（`llm_chat`）。
 - 事件：六类 `task.started`、`agent.lifecycle`、`tool.called`、`tool.returned`、`human.waiting`、`task.finished`，信封携带 `schemaVersion` 与单调递增 `seq`。
 - HTTP：`contracts/http/openapi.yaml` 声明平台 REST 接口，未实现接口统一声明 501。
 
 ## 7. 日志与错误处理
 
-- 日志契约样例 `contracts/common/examples/logs.json` 必须覆盖 7 个 service、带 trace、无 trace、带 error 对象、带附加字段四类场景。
+- 日志契约样例 `contracts/common/examples/logs.json` 必须覆盖 6 个 service、带 trace、无 trace、带 error 对象、带附加字段四类场景。
 - 错误样例 `contracts/common/examples/errors.json` 必须覆盖全部错误码，且 `retryable` 与错误码表一致。
 - 契约校验失败会阻断 CI 的 `contracts` job。
 

@@ -3,14 +3,14 @@
     "timestamp": "2026-12-30T10:00:00.001+08:00",
     "level": "INFO",
     "service": "platform-app",
-    "logger": "com.wcow.platform.app.PlatformApplication",
+    "logger": "com.wcow.platform.PlatformApplication",
     "message": "Started PlatformApplication"
   },
   {
     "timestamp": "2026-12-30T10:00:01.120+08:00",
     "level": "INFO",
     "service": "platform-app",
-    "logger": "com.wcow.platform.app.web.TraceIdFilter",
+    "logger": "com.wcow.platform.web.TraceContextWebFilter",
     "message": "request completed method=GET path=/api/v1/health status=200 durationMs=12",
     "traceId": "t-example-1",
     "step": 4,
@@ -22,8 +22,8 @@
   {
     "timestamp": "2026-12-30T10:00:02.250+08:00",
     "level": "INFO",
-    "service": "platform-gateway",
-    "logger": "com.wcow.platform.gateway.web.TraceContextWebFilter",
+    "service": "platform-app",
+    "logger": "com.wcow.platform.web.TraceContextWebFilter",
     "message": "request completed method=POST path=/mcp/mcp-code status=200 durationMs=35",
     "traceId": "t-example-1",
     "step": 1,
@@ -35,15 +35,15 @@
   {
     "timestamp": "2026-12-30T10:00:02.800+08:00",
     "level": "ERROR",
-    "service": "platform-gateway",
-    "logger": "com.wcow.platform.gateway.web.GatewayExceptionHandler",
-    "message": "Unhandled gateway exception",
+    "service": "platform-app",
+    "logger": "com.wcow.platform.web.PlatformExceptionHandler",
+    "message": "Unhandled exception",
     "traceId": "t-example-2",
     "step": 2,
     "error": {
       "type": "java.lang.IllegalStateException",
       "message": "boom",
-      "stack": "java.lang.IllegalStateException: boom\n\tat com.wcow.platform.gateway.Example.run(Example.java:1)"
+      "stack": "java.lang.IllegalStateException: boom\n\tat com.wcow.platform.web.Example.run(Example.java:1)"
     }
   },
   {

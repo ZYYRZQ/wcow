@@ -1,4 +1,4 @@
-# 基础编排文件：定义全部 12 个服务、两个网络及健康检查
+# 基础编排文件：定义全部 11 个服务、两个网络及健康检查
 # 通过 docker-compose.dev.yml / test.yml / prod.yml 进行环境覆盖
 # 项目名统一为 wcow（容器名形如 wcow-web-1），test 覆盖文件可单独覆盖为 wcow-test
 name: wcow
@@ -63,11 +63,11 @@ services:
       timeout: 10s
       retries: 20
 
-  # Java 平台应用服务，对外暴露 8080 端口
+  # Java 平台应用服务，对外暴露 8080 端口，同时承接健康检查与 MCP 代理
   platform-app:
     build:
       context: ../../services/platform-java
-      dockerfile: platform-app/Dockerfile
+      dockerfile: Dockerfile
     environment:
       WCOW_ENV: ${WCOW_ENV:-dev}
       WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}
@@ -77,45 +77,17 @@ services:
     ports:
       - "8080:8080"
     networks:
-      # 同时接入边缘网络与内部网络，便于对外提供 API 并访问中间件
+      # 同时接入边缘网络与内部网络，便于对外提供 API 并访问中间件与 MCP 服务
       - wcow-edge
       - wcow-internal
     depends_on:
-      # 等待三个中间件全部健康后再启动
+      # 等待三个中间件与三个 MCP 服务健康后再启动
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      vector:
-        condition: service_started
-    logging: *default-logging
-    healthcheck:
-      # 调用应用健康检查接口判断服务可用性
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/v1/health || exit 1"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-
-  # Java 平台网关，对外暴露 8081 端口，负责路由与聚合 MCP 服务
-  platform-gateway:
-    build:
-      context: ../../services/platform-java
-      dockerfile: platform-gateway/Dockerfile
-    environment:
-      WCOW_ENV: ${WCOW_ENV:-dev}
-      WCOW_LOG_LEVEL: ${WCOW_LOG_LEVEL:-INFO}
-      TZ: Asia/Shanghai
-    labels:
-      wcow.service: platform-gateway
-    ports:
-      - "8081:8081"
-    networks:
-      - wcow-edge
-      - wcow-internal
-    depends_on:
-      # 等待三个 MCP 服务健康后再启动网关
       mcp-code:
         condition: service_healthy
       mcp-intel:
@@ -126,8 +98,8 @@ services:
         condition: service_started
     logging: *default-logging
     healthcheck:
-      # 通过 Spring Actuator 健康端点探活
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health || exit 1"]
+      # 调用应用健康检查接口判断服务可用性
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/v1/health || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -146,8 +118,8 @@ services:
     networks:
       - wcow-internal
     depends_on:
-      # 依赖平台网关健康后启动
-      platform-gateway:
+      # 依赖平台应用健康后启动
+      platform-app:
         condition: service_healthy
       vector:
         condition: service_started
@@ -305,7 +277,7 @@ services:
       retries: 20
 
 # 网络定义：
-# wcow-edge 承载对外暴露的服务（platform-app、platform-gateway、web）
+# wcow-edge 承载对外暴露的服务（platform-app、web）
 # wcow-internal 承载中间件、日志服务与内部服务间通信
 networks:
   wcow-edge:

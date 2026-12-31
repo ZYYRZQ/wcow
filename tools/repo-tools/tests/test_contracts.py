@@ -248,7 +248,7 @@ def test_log_ct03_invalid_level_fail() -> None:
 
 def test_log_ct04_unknown_service_fails() -> None:
     validator = _log_validator()
-    assert len(LOG_SERVICES) == 7
+    assert len(LOG_SERVICES) == 6
     sample = _base_log()
     sample["service"] = "unknown"
     assert list(validator.iter_errors(sample)) != []

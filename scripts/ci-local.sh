@@ -62,8 +62,8 @@ if [ "$WITH_COMPOSE" = "--compose" ]; then
   fi
   # 前置条件：Docker 可用；--wait 会等待全部服务健康检查通过
   docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
-  # 扫描 7 个业务服务启动日志，出现 WARN、Warning、DeprecationWarning 即失败
-  docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml logs --no-color platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox web > "${TMPDIR:-/tmp}/compose-startup.log"
+  # 扫描 6 个业务服务启动日志，出现 WARN、Warning、DeprecationWarning 即失败
+  docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml logs --no-color platform-app orchestrator mcp-code mcp-intel mcp-sandbox web > "${TMPDIR:-/tmp}/compose-startup.log"
   if grep -nE "WARN|Warning|DeprecationWarning" "${TMPDIR:-/tmp}/compose-startup.log"; then exit 1; fi
   uv run --package wcow-repo-tools wcow-tools smoke-compose
   docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml down -v

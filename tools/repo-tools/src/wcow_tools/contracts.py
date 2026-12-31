@@ -41,7 +41,6 @@ SERVICES = ("mcp-code", "mcp-intel", "mcp-sandbox", "gateway")
 # 统一日志契约允许的 service 枚举值
 LOG_SERVICES = (
     "platform-app",
-    "platform-gateway",
     "orchestrator",
     "mcp-code",
     "mcp-intel",

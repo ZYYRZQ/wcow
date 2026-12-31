@@ -20,10 +20,6 @@ services:
     build: !reset null
     image: ghcr.io/wcow/platform-app:${WCOW_IMAGE_TAG}
     restart: always
-  platform-gateway:
-    build: !reset null
-    image: ghcr.io/wcow/platform-gateway:${WCOW_IMAGE_TAG}
-    restart: always
   orchestrator:
     build: !reset null
     image: ghcr.io/wcow/orchestrator:${WCOW_IMAGE_TAG}

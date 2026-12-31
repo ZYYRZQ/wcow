@@ -5,8 +5,8 @@
 `wcow` 是面向 AI 辅助研发的多语言 Monorepo，S1 阶段完成契约冻结与工程基建，包含：
 
 - 四组冻结契约：统一错误、MCP 工具、事件流、HTTP OpenAPI。
-- 7 个业务服务：`platform-app`、`platform-gateway`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`。
-- 日志链路：7 个业务服务输出统一 JSON 日志，经 Vector 采集到 OpenObserve 存储与查询，与中间件、日志服务合计 12 个容器。
+- 6 个业务服务：`platform-app`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`。
+- 日志链路：6 个业务服务输出统一 JSON 日志，经 Vector 采集到 OpenObserve 存储与查询，与中间件、日志服务合计 11 个容器。
 - Next.js 前端：用模拟事件渲染六类事件。
 - 工具链 `wcow-tools`：契约校验、四语言 stub 生成、测试卫生扫描、Compose 冒烟、CI 监测、Apifox 同步。
 - Docker Compose 四套环境覆盖文件与 GitHub Actions CI/CD。
@@ -34,7 +34,7 @@ wcow/
 ├── README.md                    # 项目介绍与启动/CI 脚本
 ├── docs/                        # SDD 规范文档
 │   ├── logging-spec.md          # 日志框架设计与查询说明
-│   └── modules/                 # 12 个模块详细文档
+│   └── modules/                 # 10 个模块详细文档
 ├── contracts/                   # 四组冻结契约
 │   ├── common/                  # 统一错误、日志 schema 与样例
 │   ├── mcp/                     # 工具元 schema 与 12 个工具描述符
@@ -42,7 +42,7 @@ wcow/
 │   └── http/                    # OpenAPI 3.1
 ├── tools/repo-tools/            # wcow-tools 工具链
 ├── services/
-│   ├── platform-java/           # platform-common / platform-app / platform-gateway
+│   ├── platform-java/           # 单一 Gradle 项目，含平台应用与 MCP 代理
 │   ├── mcp-code-go/             # :9101
 │   ├── mcp-intel-python/        # :9102
 │   ├── mcp-sandbox-rust/        # :9103
@@ -64,22 +64,20 @@ wcow/
 `depends_on` 分两类：中间件与上游就绪使用 `service_healthy`，日志采集链路使用 `service_started`（不阻塞业务启动，Vector 自带重连）：
 
 ```text
-postgres / redis / rabbitmq ─→ platform-app :8080 ─→ web :3000
+postgres / redis / rabbitmq ─┐
+mcp-code :9101 ──────────────┤
+mcp-intel :9102 ─────────────┼─→ platform-app :8080 ─→ web :3000
+mcp-sandbox :9103 ───────────┘        └────────────────→ orchestrator :8000
 
-mcp-code :9101  ─┐
-mcp-intel :9102 ─┼─→ platform-gateway :8081 ─→ orchestrator :8000
-mcp-sandbox :9103┘
-
-openobserve :5080 ─→ vector ─(service_started)→ 7 个业务服务
+openobserve :5080 ─→ vector ─(service_started)→ 6 个业务服务
 ```
 
 1. 中间件与日志存储：`postgres`、`redis`、`rabbitmq`、`openobserve`
 2. MCP 三服务与采集器：`mcp-code`、`mcp-intel`、`mcp-sandbox`、`vector`
-3. 网关：`platform-gateway`（等待三个 MCP 服务健康）
-4. 平台主服务：`platform-app`（等待三个中间件健康）
-5. 编排服务：`orchestrator`（等待网关健康）
-6. 前端：`web`（等待 `platform-app` 健康）
-7. 冒烟验证：`wcow-tools smoke-compose`（`up --wait` 会等待全部 12 个服务健康）
+3. 平台主服务：`platform-app`（等待三个中间件与三个 MCP 服务健康，同时承接 MCP 代理与健康检查）
+4. 编排服务：`orchestrator`（等待 `platform-app` 健康）
+5. 前端：`web`（等待 `platform-app` 健康）
+6. 冒烟验证：`wcow-tools smoke-compose`（`up --wait` 会等待全部 11 个服务健康）
 
 ### 4.2 方式一：Docker Compose 一键启动（推荐）
 
@@ -119,10 +117,10 @@ Set-Content -Path infra/secrets/openobserve.env -Value @(
 docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml up -d --build --wait
 ```
 
-仅重建并重启 6 个业务服务镜像（`web` 与中间件不动）：
+仅重建并重启 5 个业务服务镜像（`web` 与中间件不动）：
 
 ```powershell
-docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml up -d --build --wait platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox
+docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml up -d --build --wait platform-app orchestrator mcp-code mcp-intel mcp-sandbox
 ```
 
 访问地址：
@@ -131,7 +129,7 @@ docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose
 | --------------------- | ----------------------------------- |
 | Web                   | http://localhost:3000               |
 | platform-app 健康检查 | http://localhost:8080/api/v1/health |
-| platform-gateway      | http://localhost:8081/mcp/mcp-code  |
+| platform-app MCP 代理 | http://localhost:8080/mcp/mcp-code  |
 | OpenObserve           | http://localhost:5080               |
 | RabbitMQ 管理台       | http://localhost:15672              |
 | PostgreSQL            | localhost:5432                      |
@@ -159,10 +157,10 @@ test 环境的 `infra/secrets/openobserve.env` 同样不入库：可手动按上
 docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
 ```
 
-仅重建并重启 6 个业务服务镜像（`web` 与中间件不动）：
+仅重建并重启 5 个业务服务镜像（`web` 与中间件不动）：
 
 ```powershell
-docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox
+docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait platform-app orchestrator mcp-code mcp-intel mcp-sandbox
 ```
 
 验证与停止（可选）：
@@ -180,10 +178,10 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 docker compose --env-file infra/compose/.env-prod -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml config
 ```
 
-仅重建并重启 6 个业务服务镜像（`web` 与中间件不动，需先填写 `.env-prod` 真实配置）：
+仅重建并重启 5 个业务服务镜像（`web` 与中间件不动，需先填写 `.env-prod` 真实配置）：
 
 ```powershell
-docker compose --env-file infra/compose/.env-prod -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml up -d --build --wait platform-app platform-gateway orchestrator mcp-code mcp-intel mcp-sandbox
+docker compose --env-file infra/compose/.env-prod -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml up -d --build --wait platform-app orchestrator mcp-code mcp-intel mcp-sandbox
 ```
 
 ### 4.3 方式二：本地逐服务启动（开发调试）
@@ -193,7 +191,7 @@ docker compose --env-file infra/compose/.env-prod -f infra/compose/docker-compos
 ```bash
 uv sync
 pnpm install --frozen-lockfile
-cd services/platform-java && ./gradlew spotlessApply test :platform-app:bootJar :platform-gateway:bootJar --max-workers=1 && cd ../..
+cd services/platform-java && ./gradlew spotlessApply test bootJar --max-workers=1 && cd ../..
 ```
 
 > 若 `uv` 未在 PATH 中，请先把 `uv` 安装目录加入 PATH；Windows 下 Gradle 命令可用 `.\gradlew.bat`。
@@ -220,43 +218,36 @@ cd services/mcp-sandbox-rust
 WCOW_MCP_SANDBOX_ADDR=127.0.0.1:9103 cargo run
 ```
 
-4. 启动 `platform-gateway`（:8081，上游指向本机）
+4. 启动 `platform-app`（:8080，上游指向本机，同时提供健康检查与 MCP 代理）
 
 ```bash
 cd services/platform-java
-java -jar platform-gateway/build/libs/platform-gateway-0.1.0.jar \
+java -jar build/libs/platform-app.jar \
   --wcow.gateway.upstreams.mcp-code=http://127.0.0.1:9101/mcp \
   --wcow.gateway.upstreams.mcp-intel=http://127.0.0.1:9102/mcp \
   --wcow.gateway.upstreams.mcp-sandbox=http://127.0.0.1:9103/mcp
 ```
 
-5. 启动 `platform-app`（:8080）
-
-```bash
-cd services/platform-java
-java -jar platform-app/build/libs/platform-app-0.1.0.jar
-```
-
-6. 启动 `orchestrator`（:8000）
+5. 启动 `orchestrator`（:8000）
 
 ```bash
 uv run --package wcow-orchestrator python -m wcow_orchestrator
 ```
 
-7. 启动 `web`（:3000）
+6. 启动 `web`（:3000）
 
 ```bash
 pnpm --filter wcow-web build
 pnpm --filter wcow-web start
 ```
 
-8. 冒烟验证（新终端，仓库根目录）
+7. 冒烟验证（新终端，仓库根目录）
 
 ```bash
 uv run --package wcow-repo-tools wcow-tools smoke-compose
 ```
 
-验证内容：经网关调用三个 MCP 服务的 `tools/list` 分别返回 6 / 3 / 2 个工具；调用 `read_file` 返回 `NOT_IMPLEMENTED`；`platform-app` 健康检查 200；Web 首页含 6 个事件节点。
+验证内容：经 `platform-app:8080` 调用三个 MCP 服务的 `tools/list` 分别返回 6 / 3 / 2 个工具；调用 `read_file` 返回 `NOT_IMPLEMENTED`；`platform-app` 健康检查 200；Web 首页含 6 个事件节点。
 
 ## 5. 测试与门禁命令
 
@@ -356,11 +347,10 @@ powershell -ExecutionPolicy Bypass -File scripts/ci-local.ps1 -Compose
 
 ### 6.4 发布镜像（仅 main 分支）
 
-`images` job 使用矩阵构建 7 个镜像并推送：
+`images` job 使用矩阵构建 6 个镜像并推送：
 
 ```text
 ghcr.io/wcow/platform-app:<git-sha>
-ghcr.io/wcow/platform-gateway:<git-sha>
 ghcr.io/wcow/orchestrator:<git-sha>
 ghcr.io/wcow/mcp-code:<git-sha>
 ghcr.io/wcow/mcp-intel:<git-sha>
@@ -372,7 +362,7 @@ ghcr.io/wcow/web:<git-sha>
 
 ## 7. 常见问题
 
-- **MCP 服务为什么宿主机访问不到？** 按架构约束，MCP 三服务只加入 `wcow-internal` 网络且不发布端口，必须通过 `platform-gateway:8081/mcp/{service}` 访问。
+- **MCP 服务为什么宿主机访问不到？** 按架构约束，MCP 三服务只加入 `wcow-internal` 网络且不发布端口，必须通过 `platform-app:8080/mcp/{service}` 访问。
 - **为什么业务接口返回 404？** S1 只实现 `/api/v1/health`，其余业务路径只在 OpenAPI 中声明，尚未实现。
 - **为什么 MCP 工具调用返回 `NOT_IMPLEMENTED`？** 三个 MCP 服务当前都是 stub，统一返回未实现错误。
 - **契约改动后怎么同步？** 修改 `contracts/mcp/tools/*.json` 后执行 `uv run --package wcow-repo-tools wcow-tools generate-stubs`，再运行 `generate-stubs --check`。

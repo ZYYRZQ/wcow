@@ -7,10 +7,6 @@ services:
     image: wcow/platform-app:test
     environment:
       WCOW_ENV: test
-  platform-gateway:
-    image: wcow/platform-gateway:test
-    environment:
-      WCOW_ENV: test
   orchestrator:
     image: wcow/orchestrator:test
     environment:

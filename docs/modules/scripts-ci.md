@@ -32,7 +32,7 @@ scripts/
   4. `[4/7]` Go：`gofmt` 检查、`go vet`、`go test`
   5. `[5/7]` Rust：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`
   6. `[6/7]` Web：`pnpm install --frozen-lockfile`、lint、typecheck、test、build
-  7. `[7/7]`（仅 `--compose`）Compose 冒烟：缺失时生成 `infra/secrets/openobserve.env`，`up -d --build --wait`，`smoke-compose`，`down -v`
+  7. `[7/7]`（仅 `--compose`）Compose 冒烟：缺失时生成 `infra/secrets/openobserve.env`，`up -d --build --wait`，扫描 6 个业务服务启动日志零警告，`smoke-compose`，`down -v`
 - `scripts/ci-local.ps1`：等价逻辑，`$ErrorActionPreference = "Stop"` + `Invoke-Checked` 检查退出码；Compose 段在 `try/finally` 中执行 `down -v`；凭据缺失时用 `[guid]::NewGuid().ToString('N')` 拼接 `Aa1!` 生成密码写入 `infra/secrets/openobserve.env`（已存在不覆盖）。
 - `.github/workflows/ci.yml`：触发条件为 `push` 到 `main`/`dev` 与任意 `pull_request`；9 个 job 见第 6 节；`images` job 仅在 `main` 分支执行，依赖前 7 个校验 job 全部通过。
 - `.githooks/pre-push`：先校验环境变量 `WCOW_MANUAL_PUSH=1`，未设置时拒绝推送；通过后读取推送引用与 `local_sha`（删除分支跳过），在仓库根目录后台 `nohup uv run --package wcow-repo-tools wcow-tools ci-watch --sha <sha> >> temp/ci/pre-push.log 2>&1 &`，不阻塞 push 返回。
@@ -65,8 +65,8 @@ GitHub Actions 9 个 job：
 | `go` | `gofmt` 检查、golangci-lint、`go test` |
 | `rust` | `cargo fmt --check`、`clippy -D warnings`、`cargo test` |
 | `web` | pnpm lint、typecheck、test、build |
-| `compose-smoke` | 生成 `infra/secrets/openobserve.env`、Compose `up --build --wait`、`smoke-compose`、`down -v`、`sudo rm -rf logs` |
-| `images` | 仅 `main` 分支，矩阵构建并推送 7 个镜像 `ghcr.io/wcow/<service>:<git-sha>` |
+| `compose-smoke` | 生成 `infra/secrets/openobserve.env`、Compose `up --build --wait`、扫描 6 个业务服务启动日志零警告、`smoke-compose`、`down -v`、`sudo rm -rf logs` |
+| `images` | 仅 `main` 分支，矩阵构建并推送 6 个镜像 `ghcr.io/wcow/<service>:<git-sha>` |
 
 - 本地与远程差异：本地无缓存、不推送镜像；Compose 段凭据生成逻辑一致（缺失时生成、已存在不覆盖）；CI 结束后额外 `sudo rm -rf logs`，本地日志目录由 `.env-test` 的 `WCOW_LOG_DIR=../../logs` 决定且脚本不主动删除。
 - 镜像推送仅 `main` 分支，无部署步骤。
