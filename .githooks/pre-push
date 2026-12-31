@@ -1,8 +1,9 @@
 #!/bin/sh
 # pre-push 钩子：阻止非用户手动推送，推送后后台启动 CI 监测跟踪本次提交的 GitHub Actions 结果。
-# 推送保护：仅允许用户手动推送，需显式设置 WCOW_MANUAL_PUSH=1 才放行
-if [ "${WCOW_MANUAL_PUSH:-}" != "1" ]; then
-  echo "已阻止推送：仅允许用户手动执行推送，请设置 WCOW_MANUAL_PUSH=1 后再执行 git push" >&2
+# 推送保护：仅允许交互终端手动推送，非交互环境（自动化/Agent）拦截
+# 注意：git 会通过管道把引用信息喂给 hook 的 stdin，stdin 永远不是终端，需检测 stdout/stderr
+if [ "${WCOW_MANUAL_PUSH:-}" != "1" ] && [ ! -t 1 ] && [ ! -t 2 ]; then
+  echo "已阻止推送：仅允许在交互终端手动执行 git push" >&2
   exit 1
 fi
 # 监测由 wcow-tools ci-watch 完成，不阻塞 push 返回。

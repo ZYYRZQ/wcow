@@ -35,7 +35,7 @@ scripts/
   7. `[7/7]`（仅 `--compose`）Compose 冒烟：缺失时生成 `infra/secrets/openobserve.env`，`up -d --build --wait`，扫描 6 个业务服务启动日志零警告，`smoke-compose`，`down -v`
 - `scripts/ci-local.ps1`：等价逻辑，`$ErrorActionPreference = "Stop"` + `Invoke-Checked` 检查退出码；Compose 段在 `try/finally` 中执行 `down -v`；凭据缺失时用 `[guid]::NewGuid().ToString('N')` 拼接 `Aa1!` 生成密码写入 `infra/secrets/openobserve.env`（已存在不覆盖）。
 - `.github/workflows/ci.yml`：触发条件为 `push` 到 `main`/`dev` 与任意 `pull_request`；9 个 job 见第 6 节；`images` job 仅在 `main` 分支执行，依赖前 7 个校验 job 全部通过。
-- `.githooks/pre-push`：先校验环境变量 `WCOW_MANUAL_PUSH=1`，未设置时拒绝推送；通过后读取推送引用与 `local_sha`（删除分支跳过），在仓库根目录后台 `nohup uv run --package wcow-repo-tools wcow-tools ci-watch --sha <sha> >> temp/ci/pre-push.log 2>&1 &`，不阻塞 push 返回。
+- `.githooks/pre-push`：校验标准输出/标准错误是否为交互终端（或环境变量 `WCOW_MANUAL_PUSH=1`），非交互环境拒绝推送；通过后读取推送引用与 `local_sha`（删除分支跳过），在仓库根目录后台 `nohup uv run --package wcow-repo-tools wcow-tools ci-watch --sha <sha> >> temp/ci/pre-push.log 2>&1 &`，不阻塞 push 返回。
 
 ## 4. 配置项与环境变量
 
@@ -45,7 +45,7 @@ scripts/
 | `WCOW_GH_*` | 见 `docs/engineering-spec.md` | `ci-watch` 的 GitHub App 配置 | `infra/compose/.env-dev` |
 | `GITHUB_TOKEN` | Actions 注入 | `images` job 登录 GHCR | `.github/workflows/ci.yml` |
 | `core.hooksPath` | 未设置 | 启用 `.githooks/pre-push`：`git config core.hooksPath .githooks` | `.githooks/pre-push` |
-| `WCOW_MANUAL_PUSH` | 未设置 | 设为 `1` 时放行手动推送，否则 `pre-push` 拒绝推送 | `.githooks/pre-push` |
+| `WCOW_MANUAL_PUSH` | 未设置 | 设为 `1` 时强制放行推送（用于非交互终端手动推送），否则仅在交互终端放行 | `.githooks/pre-push` |
 
 ## 5. 依赖关系
 
