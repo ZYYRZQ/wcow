@@ -21,6 +21,9 @@ wcow/
 ├── docs/                                  # SDD 规范文档
 │   ├── logging-spec.md                    # 日志框架设计规范
 │   └── modules/                           # 10 个模块详细文档
+├── db/                                    # 版本化数据库迁移脚本与统一说明
+│   ├── README.md                          # 迁移说明、表结构、分区管理与索引重建命令
+│   └── V1.0.0.sql                         # PG 初始化 SQL（扩展、9 张表、事件分区、索引、注释）
 ├── tools/repo-tools/                      # wcow-tools 契约/生成/卫生/冒烟/CI 监测工具
 │   ├── src/wcow_tools/
 │   └── tests/
@@ -48,6 +51,8 @@ wcow/
 ├── .githooks/pre-push                     # 推送后台触发 ci-watch
 └── .github/workflows/ci.yml
 ```
+
+数据库迁移脚本统一存放在仓库根目录 `db/`，按 `V{主}.{次}.{修订}.sql` 版本化维护，不引入 Flyway；库表说明统一维护在 `db/README.md`，不再按版本拆分说明文档；当前脚本为 `V1.0.0.sql`，由 Compose 空库启动自动执行或已有实例手工执行。
 
 ## 2. 服务边界
 

@@ -1,7 +1,7 @@
 # infra 模块文档
 
 > 对应代码目录：`infra/`
-> 最后核对日期：2026-12-30
+> 最后核对日期：2026-12-31
 
 ## 1. 模块定位与职责边界
 
@@ -29,6 +29,8 @@ infra/
     └── vector.yaml                     # Vector 0.64.0 采集配置：docker_logs → parse_wcow_logs → openobserve_logs
 ```
 
+数据库迁移脚本位于仓库根目录 `db/`（`V1.0.0.sql` 与统一说明 `README.md`），`postgres` 服务将其只读挂载到 `/docker-entrypoint-initdb.d`，空库首次启动自动执行。
+
 ## 3. 关键入口与处理流程
 
 - 基础编排 `docker-compose.yml`：项目名 `wcow`；11 个服务为 `postgres`、`redis`、`rabbitmq`、`platform-app`、`orchestrator`、`mcp-code`、`mcp-intel`、`mcp-sandbox`、`web`、`openobserve`、`vector`。
@@ -36,6 +38,7 @@ infra/
 - 标签与日志：6 个业务服务带 `labels.wcow.service=<服务名>` 供 Vector 采集；全部服务统一 `TZ=Asia/Shanghai` 与 `json-file` 日志轮转（`max-size=10m`、`max-file=3`）。
 - 依赖关系：`platform-app` → postgres/redis/rabbitmq（healthy）+ mcp-code/mcp-intel/mcp-sandbox（healthy）+ vector（started）；`orchestrator` → platform-app（healthy）+ vector（started）；`web` → platform-app（healthy）+ vector（started）；`mcp-code`/`mcp-intel`/`mcp-sandbox` → vector（started）；`vector` → openobserve（started）。
 - 健康检查：11 个服务均配置 healthcheck（`pg_isready`、`redis-cli ping`、`rabbitmq-diagnostics ping`、`curl`/`wget`/Python 标准库请求各服务健康端点、OpenObserve `/openobserve --version`、Vector `8686/health`）。
+- PostgreSQL 初始化：`postgres` 服务只读挂载 `../../db` 到 `/docker-entrypoint-initdb.d`，空 PGDATA 首次启动按文件名顺序执行 `*.sql`；已有数据目录不自动重跑，手工执行命令见 `db/README.md` 与 `docs/engineering-spec.md` 第 2 节。
 - Vector 采集链路：`docker_logs` 源按 `include_labels: [wcow.service]` 采集 → `parse_wcow_logs` remap 校验白名单（6 个服务，否则 `abort`），`parse_json` 成功则以业务 JSON 为根对象并覆盖 `service`、附加 `containerName`，失败则生成 `level=ERROR`、`parseError=true` 的 fallback → HTTP sink 以 Basic 认证（`${ZO_ROOT_USER_EMAIL}`/`${ZO_ROOT_USER_PASSWORD}`）POST 到 `http://openobserve:5080/api/default/wcow-logs/_multi`，`newline_delimited` JSON，磁盘缓冲 `max_size=268435488`、`when_full=drop_newest`。
 
 ## 4. 配置项与环境变量
@@ -100,6 +103,7 @@ uv run --package wcow-repo-tools wcow-tools smoke-compose
 - OpenObserve 镜像为 distroless，healthcheck 使用 `/openobserve --version`。
 - Vector 0.64 默认关闭环境变量插值，需保留 `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true`。
 - 修改 `depends_on` 条件时同步 `docs/engineering-spec.md` 第 2 节与 `README.md` 4.1。
+- 修改 `db/` 迁移脚本时同步 `db/` 同名说明文档与 `docs/engineering-spec.md`、`README.md`；已发布版本禁止修改，结构变更新增版本文件。
 
 ## 10. 关联文档
 

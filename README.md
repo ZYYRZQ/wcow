@@ -35,6 +35,9 @@ wcow/
 ├── docs/                        # SDD 规范文档
 │   ├── logging-spec.md          # 日志框架设计与查询说明
 │   └── modules/                 # 10 个模块详细文档
+├── db/                          # 版本化数据库迁移脚本与统一说明
+│   ├── README.md                # 迁移说明、表结构、分区管理与索引重建命令
+│   └── V1.0.0.sql               # PG 初始化 SQL：扩展、9 张表、事件分区、索引与注释
 ├── contracts/                   # 四组冻结契约
 │   ├── common/                  # 统一错误、日志 schema 与样例
 │   ├── mcp/                     # 工具元 schema 与 12 个工具描述符
@@ -88,6 +91,12 @@ openobserve :5080 ─→ vector ─(service_started)→ 6 个业务服务
 | `infra/compose/.env-dev`  | dev  | 已填本地默认值，启动时用 `--env-file` 加载           |
 | `infra/compose/.env-test` | test | 已填测试默认值，启动时用 `--env-file` 加载           |
 | `infra/compose/.env-prod` | prod | 生产占位，部署前逐项填写真实值，真实密钥不得提交仓库 |
+
+PostgreSQL 首次以空 PGDATA 启动时会自动执行 `db/` 下的 `V1.0.0.sql`（`postgres` 服务将仓库 `db/` 只读挂载到 `/docker-entrypoint-initdb.d`，按文件名顺序执行 `*.sql`），已有数据目录不会自动重跑；已有实例手工执行迁移：
+
+```bash
+docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml exec postgres psql -U wcow -d wcow -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/V1.0.0.sql
+```
 
 #### dev 环境（发布中间件端口，项目名 `wcow`，便于本地调试）
 

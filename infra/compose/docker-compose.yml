@@ -18,6 +18,12 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-wcow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wcow}
       TZ: Asia/Shanghai
+    volumes:
+      # 只读挂载仓库根目录 db，空 PGDATA 首次启动时按文件名顺序自动执行 *.sql
+      - type: bind
+        source: ../../db
+        target: /docker-entrypoint-initdb.d
+        read_only: true
     networks:
       - wcow-internal
     logging: *default-logging

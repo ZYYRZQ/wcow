@@ -18,6 +18,11 @@
   - 中间件与上游就绪依赖使用 `condition: service_healthy`：`platform-app` → postgres/redis/rabbitmq 与 mcp-code/mcp-intel/mcp-sandbox；`web` → platform-app；`orchestrator` → platform-app。
   - 日志采集链路使用 `condition: service_started`：6 个业务服务 → vector、`vector` → openobserve；采集链路不阻塞业务启动，Vector 自带重连。
 - `up --wait` 会等待全部 11 个服务的 healthcheck 通过，与 `depends_on` 条件无关。
+- PostgreSQL 初始化：`postgres` 服务将仓库 `db/` 只读挂载到 `/docker-entrypoint-initdb.d`，空 PGDATA 首次启动按文件名顺序自动执行 `*.sql`（当前 `db/V1.0.0.sql`），已有数据目录不自动重跑；已有实例手工执行：
+
+```bash
+docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.dev.yml exec postgres psql -U wcow -d wcow -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/V1.0.0.sql
+```
 
 ```bash
 docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
