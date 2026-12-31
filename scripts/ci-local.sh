@@ -51,7 +51,7 @@ pnpm --filter wcow-web test
 pnpm --filter wcow-web build
 
 # 可选第 7 段：使用 test 环境变量文件启动整套 Compose 并执行冒烟
-# 本地与 CI 差异：CI 的 compose-smoke job 会自动生成 infra/secrets/openobserve.env 并在结束后 rm -rf logs；
+# 本地与 CI 差异：CI 的 compose-smoke job 会自动生成 infra/secrets/openobserve.env 并在结束后 sudo rm -rf logs；
 # 本地脚本同样在凭据缺失时生成，但日志目录由 .env-test 的 WCOW_LOG_DIR 决定，脚本不主动删除
 if [ "$WITH_COMPOSE" = "--compose" ]; then
   echo "[7/7] Compose 冒烟"

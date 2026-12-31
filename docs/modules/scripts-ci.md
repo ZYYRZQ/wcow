@@ -64,10 +64,10 @@ GitHub Actions 9 个 job：
 | `go` | `gofmt` 检查、golangci-lint、`go test` |
 | `rust` | `cargo fmt --check`、`clippy -D warnings`、`cargo test` |
 | `web` | pnpm lint、typecheck、test、build |
-| `compose-smoke` | 生成 `infra/secrets/openobserve.env`、Compose `up --build --wait`、`smoke-compose`、`down -v`、`rm -rf logs` |
+| `compose-smoke` | 生成 `infra/secrets/openobserve.env`、Compose `up --build --wait`、`smoke-compose`、`down -v`、`sudo rm -rf logs` |
 | `images` | 仅 `main` 分支，矩阵构建并推送 7 个镜像 `ghcr.io/wcow/<service>:<git-sha>` |
 
-- 本地与远程差异：本地无缓存、不推送镜像；Compose 段凭据生成逻辑一致（缺失时生成、已存在不覆盖）；CI 结束后额外 `rm -rf logs`，本地日志目录由 `.env-test` 的 `WCOW_LOG_DIR=../../logs` 决定且脚本不主动删除。
+- 本地与远程差异：本地无缓存、不推送镜像；Compose 段凭据生成逻辑一致（缺失时生成、已存在不覆盖）；CI 结束后额外 `sudo rm -rf logs`，本地日志目录由 `.env-test` 的 `WCOW_LOG_DIR=../../logs` 决定且脚本不主动删除。
 - 镜像推送仅 `main` 分支，无部署步骤。
 
 ## 7. 日志与错误处理
@@ -92,7 +92,7 @@ powershell -ExecutionPolicy Bypass -File scripts/ci-local.ps1 -Compose
 
 - 修改本地脚本阶段时需同步更新 README 6.3 的阶段说明；README 不再内嵌完整脚本正文，避免双份内容漂移。
 - 新增门禁命令需同时更新 `ci.yml`、`ci-local.sh`、`ci-local.ps1` 与 `docs/engineering-spec.md` 第 4 节。
-- `compose-smoke` 的 `down -v` 与 `rm -rf logs` 必须保持 `if: always()`，避免失败后残留容器与测试日志。
+- `compose-smoke` 的 `down -v` 与 `sudo rm -rf logs` 必须保持 `if: always()`，避免失败后残留容器与测试日志。
 - 依赖版本一律固定，禁止 `latest`。
 - `pre-push` 钩子仅在显式执行 `git config core.hooksPath .githooks` 后生效。
 

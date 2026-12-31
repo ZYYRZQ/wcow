@@ -314,7 +314,7 @@ pnpm --filter wcow-web build
 | `go`            | gofmt 检查、golangci-lint、go test                                               |
 | `rust`          | cargo fmt --check、clippy `-D warnings`、cargo test                              |
 | `web`           | pnpm lint、typecheck、test、build                                                |
-| `compose-smoke` | 生成凭据、Compose 启动等待健康、`smoke-compose`、`down -v`、`rm -rf logs`       |
+| `compose-smoke` | 生成凭据、Compose 启动等待健康、`smoke-compose`、`down -v`、`sudo rm -rf logs`  |
 | `images`        | 仅 `main` 分支，构建并推送 `ghcr.io/wcow/<service>` 镜像，无部署步骤             |
 
 ### 6.2 本地模拟 CI 启动脚本

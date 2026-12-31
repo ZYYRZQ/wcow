@@ -75,7 +75,11 @@ func get(t *testing.T, url string, headers map[string]string) (*http.Response, s
 	if err != nil {
 		t.Fatalf("request failed: %v", err)
 	}
-	defer response.Body.Close()
+	defer func() {
+		if closeErr := response.Body.Close(); closeErr != nil {
+			t.Errorf("close body failed: %v", closeErr)
+		}
+	}()
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatalf("read body failed: %v", err)
