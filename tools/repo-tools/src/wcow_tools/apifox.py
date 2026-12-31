@@ -11,17 +11,30 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 DEFAULT_BASE_URL = "https://api.apifox.com"
 DEFAULT_SECRET_FILE = "infra/secrets/apifox.json"
 DEFAULT_OPENAPI_FILE = "contracts/http/openapi.yaml"
 API_VERSION = "2024-03-28"
 REQUEST_TIMEOUT = 30
+EXPORT_ATTEMPTS = 3
+EXPORT_RETRY_INTERVAL = 2
+HTTP_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace"})
+IGNORE_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/mcp/mcp-code"),
+        ("POST", "/mcp/mcp-intel"),
+        ("POST", "/mcp/mcp-sandbox"),
+    }
+)
 
 
 class ApifoxError(RuntimeError):
@@ -394,3 +407,156 @@ def sync_openapi(
     )
     data = result.get("data")
     return data if isinstance(data, dict) else {}
+
+
+@dataclass(frozen=True)
+class SyncDiff:
+    """本地契约与 Apifox 远端接口的差异。
+
+    属性：
+        missing: 本地存在、远端缺失的 ``(method, path)`` 列表。
+        extra: 远端存在、本地缺失且不在忽略清单的 ``(method, path)`` 列表。
+        changed: 两边都存在但 summary 不一致的 ``(method, path)`` 列表。
+    """
+
+    missing: list[tuple[str, str]]
+    extra: list[tuple[str, str]]
+    changed: list[tuple[str, str]]
+
+
+def export_openapi(config: ApifoxConfig) -> dict[str, Any]:
+    """导出 Apifox 项目当前的 OpenAPI 文档。
+
+    参数：
+        config: Apifox 访问配置。
+    返回：
+        导出的 OpenAPI 文档字典。
+    异常：
+        ApifoxError: 连续 3 次响应为空或非 JSON，或 API 调用失败时抛出。
+    """
+    last_error: Exception | None = None
+    for attempt in range(EXPORT_ATTEMPTS):
+        try:
+            payload = _request(
+                config,
+                "POST",
+                f"/v1/projects/{config.project_id}/export-openapi?locale=zh-CN",
+                {
+                    "scope": {"type": "ALL"},
+                    "options": {"oasVersion": "3.1", "exportFormat": "JSON"},
+                },
+            )
+        except ApifoxError as error:
+            # 仅响应体非 JSON 时重试，4xx/5xx 与网络错误直接抛出
+            if "返回非 JSON" not in str(error):
+                raise
+            last_error = error
+        else:
+            data = payload.get("data")
+            if isinstance(data, str):
+                try:
+                    data = json.loads(data)
+                except json.JSONDecodeError:
+                    data = None
+            if (not isinstance(data, dict) or not data) and (
+                "openapi" in payload or "paths" in payload
+            ):
+                # 导出接口直接返回 OpenAPI 文档体时，顶层即为文档本身
+                data = payload
+            if isinstance(data, dict) and data:
+                return data
+            last_error = ApifoxError("Apifox 导出 OpenAPI 响应为空")
+        if attempt < EXPORT_ATTEMPTS - 1:
+            time.sleep(EXPORT_RETRY_INTERVAL)
+    raise ApifoxError("Apifox 导出 OpenAPI 连续 3 次失败") from last_error
+
+
+def _load_local_endpoints(path: Path) -> dict[tuple[str, str], str]:
+    """读取本地 OpenAPI 文件并提取 ``(method, path) -> summary`` 映射。
+
+    参数：
+        path: OpenAPI 文件路径。
+    返回：
+        接口映射字典。
+    异常：
+        ApifoxError: 文件不存在、YAML 非法或 paths 为空时抛出。
+    """
+    if not path.is_file():
+        raise ApifoxError(f"OpenAPI 文件不存在: {path}")
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise ApifoxError(f"OpenAPI 文件不是合法 YAML: {path} -> {error}") from error
+    if not isinstance(document, dict):
+        raise ApifoxError(f"OpenAPI 文件结构异常: {path}")
+    endpoints = _extract_endpoints(document)
+    if not endpoints:
+        raise ApifoxError(f"OpenAPI 文件 paths 为空: {path}")
+    return endpoints
+
+
+def _extract_endpoints(document: dict[str, Any]) -> dict[tuple[str, str], str]:
+    """从 OpenAPI 文档中提取 ``(method, path) -> summary`` 映射。"""
+    endpoints: dict[tuple[str, str], str] = {}
+    paths = document.get("paths")
+    if not isinstance(paths, dict):
+        return endpoints
+    for path, item in paths.items():
+        if not isinstance(item, dict):
+            continue
+        for method, operation in item.items():
+            if str(method).lower() not in HTTP_METHODS or not isinstance(operation, dict):
+                continue
+            summary = operation.get("summary") or ""
+            endpoints[(str(method).upper(), str(path))] = (
+                summary if isinstance(summary, str) else str(summary)
+            )
+    return endpoints
+
+
+def check_sync(
+    repo_root: Path,
+    *,
+    spec_path: str | None = None,
+    token: str | None = None,
+    project_id: str | None = None,
+    base_url: str | None = None,
+    secret_file: str | None = None,
+) -> SyncDiff:
+    """对比本地 OpenAPI 契约与 Apifox 远端接口。
+
+    参数：
+        repo_root: 仓库根目录。
+        spec_path: OpenAPI 文件路径，默认 ``contracts/http/openapi.yaml``。
+        token: 覆盖默认令牌。
+        project_id: 覆盖默认项目 ID。
+        base_url: 覆盖默认 API 地址。
+        secret_file: 覆盖默认密钥文件。
+    返回：
+        包含 missing、extra、changed 的差异对象。
+    """
+    config = load_config(
+        repo_root,
+        token=token,
+        project_id=project_id,
+        base_url=base_url,
+        secret_file=secret_file,
+    )
+    path = Path(spec_path) if spec_path else repo_root / DEFAULT_OPENAPI_FILE
+    if not path.is_absolute():
+        path = repo_root / path
+    local = _load_local_endpoints(path)
+    remote = _extract_endpoints(export_openapi(config))
+    def sort_key(item: tuple[str, str]) -> tuple[str, str]:
+        return (item[1], item[0])
+
+    missing = sorted((key for key in local if key not in remote), key=sort_key)
+    extra = sorted(
+        (key for key in remote if key not in local and key not in IGNORE_ENDPOINTS),
+        key=sort_key,
+    )
+    changed = sorted(
+        (key for key in local if key in remote and local[key] != remote[key]),
+        key=sort_key,
+    )
+    return SyncDiff(missing=missing, extra=extra, changed=changed)

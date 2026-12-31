@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Wcow Platform API
-  version: 1.0.0
+  version: 1.1.0
   description: REST API contract for the wcow platform.
 servers:
   - url: http://localhost:8080
@@ -897,12 +897,15 @@ components:
           minLength: 8
         displayName:
           type: string
+          maxLength: 20
     Session:
       type: object
       properties:
         id:
           type: string
         accessToken:
+          type: string
+        refreshToken:
           type: string
         expiresAt:
           type: string
@@ -999,6 +1002,8 @@ components:
           type: string
         teamId:
           type: string
+        repoUrl:
+          type: [string, "null"]
         createdAt:
           type: string
           format: date-time
@@ -1010,11 +1015,17 @@ components:
           type: string
         teamId:
           type: string
+        repoUrl:
+          type: [string, "null"]
+          maxLength: 512
     ProjectUpdate:
       type: object
       properties:
         name:
           type: string
+        repoUrl:
+          type: [string, "null"]
+          maxLength: 512
     ProjectList:
       type: object
       required: [total, totalPages, list]

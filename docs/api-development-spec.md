@@ -54,3 +54,11 @@
 - 每个操作声明 `operationId`、`tags`、`summary`、成功响应与错误响应。
 - `components.securitySchemes` 声明 `bearerAuth`；`servers` 为 `http://localhost:8080`。
 - S1 业务路径实际返回 501 + `ErrorDto`，OpenAPI 同时声明目标成功响应与 501；`/api/v1/health` 返回 200。
+
+## 11. Apifox 同步
+
+- 流程：契约改动 → `wcow-tools apifox check` → `wcow-tools apifox sync` → `wcow-tools apifox check` 复核。
+- 命令：`uv run --package wcow-repo-tools wcow-tools apifox check`、`uv run --package wcow-repo-tools wcow-tools apifox sync`。
+- 忽略清单：`POST /mcp/mcp-code`、`POST /mcp/mcp-intel`、`POST /mcp/mcp-sandbox`，不参与差异判定。
+- 删除处理：本地契约删除接口后 Apifox 端多余接口由开放 API 无法删除（无列表与删除端点），`check` 报 `extra` 后人工在 Apifox 客户端删除。
+- Apifox 端禁止手工编辑接口定义，`contracts/http/openapi.yaml` 为唯一事实源。

@@ -111,6 +111,7 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 
 - `wcow-tools ci-watch --sha <sha>` 通过 GitHub App 认证跟踪提交对应的 Actions 运行，配置项 `WCOW_GH_*` 放在 `infra/compose/.env-dev`，进程环境变量优先。
 - 密钥统一放 `infra/secrets/`，目录入库（`.gitkeep`），目录内密钥文件不入库且加入 `.dockerignore`；读取时校验路径必须位于 `infra/secrets/`。
+- JWT 密钥放 `infra/secrets/jwt.env`（两行 `JWT_ACCESS_SECRET`、`JWT_REFRESH_SECRET`，由 `openssl rand -base64 48` 生成，48 字节 ≥ 32 字节下限），由 `platform-app` 通过 `env_file` 读取；CI 的 `compose-smoke` job 与本地脚本在文件缺失时自动生成，已存在时不覆盖。
 - 监测输出只写入 `temp/ci/<run_id>/`（`summary.json`、`summary.md`、失败 job 日志），程序只写不读；`temp/` 仅存放一次性内容。
 - 推送触发由 `.githooks/pre-push` 后台启动 watcher，启用方式：`git config core.hooksPath .githooks`。
 

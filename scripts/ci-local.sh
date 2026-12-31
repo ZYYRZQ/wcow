@@ -60,6 +60,11 @@ if [ "$WITH_COMPOSE" = "--compose" ]; then
     mkdir -p infra/secrets
     printf 'ZO_ROOT_USER_EMAIL=root@wcow.local\nZO_ROOT_USER_PASSWORD=%sAa1!\n' "$(openssl rand -hex 16)" > infra/secrets/openobserve.env
   fi
+  # JWT 双密钥文件不入库；仅缺失时生成，已存在时不覆盖，避免重置本地会话
+  if [ ! -f infra/secrets/jwt.env ]; then
+    mkdir -p infra/secrets
+    printf 'JWT_ACCESS_SECRET=%s\nJWT_REFRESH_SECRET=%s\n' "$(openssl rand -base64 48)" "$(openssl rand -base64 48)" > infra/secrets/jwt.env
+  fi
   # 前置条件：Docker 可用；--wait 会等待全部服务健康检查通过
   docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait
   # 扫描 6 个业务服务启动日志，出现 WARN、Warning、DeprecationWarning 即失败

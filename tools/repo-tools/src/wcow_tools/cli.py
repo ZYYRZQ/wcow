@@ -80,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     apifox_sync = apifox_subparsers.add_parser("sync")
     apifox_sync.add_argument("--spec", default=None)
     _add_apifox_common_args(apifox_sync)
+    apifox_check = apifox_subparsers.add_parser("check")
+    _add_apifox_common_args(apifox_check)
     apifox_add = apifox_subparsers.add_parser("add")
     apifox_add.add_argument("--name", required=True)
     apifox_add.add_argument("--method", required=True)
@@ -141,7 +143,44 @@ def main(argv: list[str] | None = None) -> int:
                     secret_file=args.secret_file,
                 )
                 print(json.dumps(data.get("counters", {}), ensure_ascii=False))
+                diff = apifox.check_sync(
+                    repo_root,
+                    spec_path=args.spec,
+                    token=args.token,
+                    project_id=args.project_id,
+                    base_url=args.base_url,
+                    secret_file=args.secret_file,
+                )
+                print(
+                    json.dumps(
+                        {
+                            "missing": diff.missing,
+                            "extra": diff.extra,
+                            "changed": diff.changed,
+                        },
+                        ensure_ascii=False,
+                    )
+                )
                 return 0
+            if args.apifox_command == "check":
+                diff = apifox.check_sync(
+                    repo_root,
+                    token=args.token,
+                    project_id=args.project_id,
+                    base_url=args.base_url,
+                    secret_file=args.secret_file,
+                )
+                print(
+                    json.dumps(
+                        {
+                            "missing": diff.missing,
+                            "extra": diff.extra,
+                            "changed": diff.changed,
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+                return 1 if (diff.missing or diff.extra or diff.changed) else 0
             created = apifox.add_endpoint(
                 repo_root,
                 name=args.name,

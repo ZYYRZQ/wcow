@@ -37,6 +37,7 @@
 | RabbitMQ 交换机、队列、绑定、死信拓扑与加载机制 | [infra/rabbitmq/README.md](infra/rabbitmq/README.md) |
 | 模块文档、关键代码注释、变更前文档影响评估与文档代码一致性 | [docs/documentation-spec.md](docs/documentation-spec.md) |
 | 数据库迁移与库表说明（版本化 SQL 脚本，不引入 Flyway，说明只维护 `db/README.md`） | [db/README.md](db/README.md) |
+| Apifox 同步 skill（接口改动完成后调用 `apifox check`/`apifox sync`） | [skills/apifox-sync/SKILL.md](skills/apifox-sync/SKILL.md) |
 
 ## 3. 硬性规则摘要
 
@@ -46,6 +47,7 @@
 - 契约：四组契约、错误与事件结构、MCP 协议版本 `2025-11-25` 与生成文件，详见 [docs/contract-spec.md](docs/contract-spec.md)。
 - 测试与验收：TDD 顺序、定向测试、测试卫生门禁、真实环境验收，详见 [docs/plan-development-spec.md](docs/plan-development-spec.md)、[docs/test-maintenance-spec.md](docs/test-maintenance-spec.md)、[docs/acceptance-spec.md](docs/acceptance-spec.md)。
 - 日志与文档：统一 JSON 日志与追踪、模块文档与注释要求，详见 [docs/logging-spec.md](docs/logging-spec.md)、[docs/documentation-spec.md](docs/documentation-spec.md)。
+- Apifox 同步：接口新增、修改、删除完成后必须执行 `apifox sync` 并确认 `apifox check` 无差异，详见 [docs/api-development-spec.md](docs/api-development-spec.md)「Apifox 同步」。
 - Git 推送：任何情况下禁止执行 `git push` 或任何远程推送操作，只允许本地 `git add` 与 `git commit`，推送一律由用户手动执行；`.githooks/pre-push` 已加保护，仅交互终端手动推送放行，非交互环境拦截。
 
 ## 4. 配置与运行
@@ -66,6 +68,7 @@ uv run --package wcow-repo-tools wcow-tools test-hygiene
 uv run --package wcow-repo-tools wcow-tools ci-watch --sha <sha>
 uv run --package wcow-repo-tools wcow-tools apifox add --name <名称> --method <方法> --path <路径> [--folder <目录>] [--header "K: V"] [--body <JSON|@文件>] [--pre-script <脚本|@文件>] [--post-script <脚本|@文件>]
 uv run --package wcow-repo-tools wcow-tools apifox sync [--spec <OpenAPI 文件>]
+uv run --package wcow-repo-tools wcow-tools apifox check
 cd services/platform-java && ./gradlew spotlessCheck test --max-workers=1
 cd services/mcp-code-go && go test ./...
 cd services/mcp-sandbox-rust && cargo test

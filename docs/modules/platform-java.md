@@ -7,15 +7,15 @@
 
 `platform-java` 是合并后的单一 Gradle 项目、单一 Spring Boot 服务、单一 JAR、单一进程与单一端口 8080，服务名保留 `platform-app`，统一使用 Spring WebFlux（响应式栈，移除 Spring MVC）。
 
-- 负责：`/api/v1/health` 健康检查、请求级 traceId/step 解析与响应头回写、异常到 `ErrorDto` 的统一映射、统一 JSON 日志输出、`/mcp/{service}` 代理转发与 SSE 载荷提取、MCP 协议版本校验（`2025-11-25`）、上游错误归一化、`/mcp/llm` 协议桩。
-- 不负责：业务编排（在 `orchestrator`）、MCP 工具真实实现（三服务当前为 stub）、模型真实调用（`llm_chat` 返回 `NOT_IMPLEMENTED`）、认证与持久化（S1 阶段未实现）。
-- 边界：源码树保留 `com.wcow.platform.common`、`com.wcow.platform.app`、`com.wcow.platform.gateway` 包边界，新增根包启动类与 `logging`、`web` 包；`common..` 不依赖 `app..` 与 `gateway..`，`app..` 不依赖 `gateway..`，`gateway..` 不依赖 `app..`，`web..` 与 `logging..` 只依赖 `common..`、Spring 与 Log4j2。
+- 负责：`/api/v1/health` 健康检查、请求级 traceId/step 解析与响应头回写、异常到 `ErrorDto` 的统一映射、统一 JSON 日志输出、`/mcp/{service}` 代理转发与 SSE 载荷提取、MCP 协议版本校验（`2025-11-25`）、上游错误归一化、`/mcp/llm` 协议桩；S3 新增单账号注册登录、JWT 签发刷新、单点会话、团队 CRUD、邀请码生成加入、成员移除、项目 CRUD 与仓库绑定、双角色判定（`isCreator` / `isMember`）、POST 幂等重放。
+- 不负责：业务编排（在 `orchestrator`）、MCP 工具真实实现（三服务当前为 stub）、模型真实调用（`llm_chat` 返回 `NOT_IMPLEMENTED`）、任务与事件持久化（S5 及以后）。
+- 边界：源码树保留 `com.wcow.platform.common`、`com.wcow.platform.app`、`com.wcow.platform.gateway` 包边界，新增根包启动类与 `logging`、`web` 包；`common..` 不依赖 `app..` 与 `gateway..`，`app..` 不依赖 `gateway..`，`gateway..` 不依赖 `app..`，`web..` 与 `logging..` 只依赖 `common..`、Spring（含 Spring Data Redis）与 Log4j2。
 
 ## 2. 目录结构
 
 ```text
 platform-java/
-├── build.gradle                                   # 单项目构建脚本：WebFlux、Log4j2、Spotless、bootJar 固定 platform-app.jar
+├── build.gradle                                   # 单项目构建脚本：WebFlux、Log4j2、Redis、MyBatis-Plus、PostgreSQL、Spotless、bootJar 固定 platform-app.jar
 ├── settings.gradle                                # 根项目 wcow-platform，无子模块 include
 ├── gradle.properties                              # org.gradle.warning.mode=fail
 ├── Dockerfile                                     # 多阶段构建：gradle:9-jdk25 构建，eclipse-temurin:25-jre 运行，EXPOSE 8080
@@ -25,10 +25,21 @@ platform-java/
     │   ├── java/com/wcow/platform/
     │   │   ├── PlatformApplication.java           # 根包启动入口，解析日志级别并启动应用
     │   │   ├── common/
+    │   │   │   ├── dto/PageDto.java               # 通用分页载体 total/totalPages 字符串化
     │   │   │   ├── error/{ErrorCode.java,ErrorDto.java,PlatformException.java}
     │   │   │   ├── logging/LogLevelResolver.java
     │   │   │   └── trace/{TraceConstant.java,TraceContextDto.java}
-    │   │   ├── app/health/{HealthController.java,HealthDto.java}
+    │   │   ├── app/
+    │   │   │   ├── auth/{JwtProperties.java,JwtUtil.java,BcryptUtil.java,SessionService.java,AuthWebFilter.java,SubjectContext.java,AuthPaths.java,SessionController.java}
+    │   │   │   ├── auth/dto/{SessionDto.java,SessionCreateDto.java,SessionRefreshDto.java,TokenPairDto.java}
+    │   │   │   ├── user/{UserEntity.java,UserMapper.java,UserService.java,UserController.java}
+    │   │   │   ├── user/dto/{UserDto.java,UserCreateDto.java}
+    │   │   │   ├── team/{TeamEntity.java,TeamMemberEntity.java,TeamMapper.java,TeamMemberMapper.java,TeamService.java,InviteService.java,TeamController.java}
+    │   │   │   ├── team/dto/{TeamDto.java,TeamCreateDto.java,TeamUpdateDto.java,TeamListDto.java,InvitationDto.java,InvitationCreateDto.java,TeamMembershipDto.java,TeamMembershipCreateDto.java}
+    │   │   │   ├── project/{ProjectEntity.java,ProjectMapper.java,ProjectService.java,ProjectController.java}
+    │   │   │   ├── project/dto/{ProjectDto.java,ProjectCreateDto.java,ProjectUpdateDto.java,ProjectListDto.java}
+    │   │   │   ├── config/MybatisPlusConfig.java   # MapperScan 与 PostgreSQL 分页插件
+    │   │   │   └── health/{HealthController.java,HealthDto.java}
     │   │   ├── gateway/
     │   │   │   ├── config/{GatewayConfig.java,UpstreamProperties.java}
     │   │   │   ├── contract/ToolCatalogGen.java   # 由 wcow-tools generate-stubs 生成，禁止手工修改
@@ -36,16 +47,21 @@ platform-java/
     │   │   │   ├── llm/LlmToolController.java
     │   │   │   └── proxy/{McpProtocolConstant.java,McpProxyClient.java,McpProxyController.java,ProxyResult.java}
     │   │   ├── logging/{JsonLogLayout.java,TraceContextLog.java}
-    │   │   └── web/{TraceContextWebFilter.java,PlatformExceptionHandler.java}
+    │   │   └── web/{TraceContextWebFilter.java,PlatformExceptionHandler.java,IdempotencyWebFilter.java}
     │   └── resources/
-    │       ├── application.yml                    # 端口 8080、关闭 banner、上游地址、仅暴露 health
+    │       ├── application.yml                    # 端口 8080、关闭 banner、数据源、Redis、JWT、上游地址、仅暴露 health
     │       └── log4j2-spring.xml                  # Root 级别引用 wcow.log.level，Console 使用 JsonLogLayout
     └── test/java/com/wcow/platform/
         ├── architecture/{ArchitectureTest.java,ErrorCodeContractTest.java,ToolCatalogContractTest.java}
         ├── common/trace/TraceContextDtoTest.java
         ├── app/HealthControllerTest.java
+        ├── app/AuthFlowIntegrationTest.java
+        ├── app/auth/{JwtUtilTest.java,BcryptUtilTest.java,SessionServiceTest.java,AuthWebFilterTest.java}
+        ├── app/user/{UserServiceTest.java,UserControllerTest.java}
+        ├── app/team/{TeamServiceTest.java,InviteServiceTest.java}
+        ├── app/project/ProjectServiceTest.java
         ├── logging/JsonLogLayoutTest.java
-        ├── web/{TraceContextWebFilterTest.java,PlatformExceptionHandlerTest.java}
+        ├── web/{TraceContextWebFilterTest.java,PlatformExceptionHandlerTest.java,IdempotencyWebFilterTest.java}
         ├── gateway/{McpProxyControllerTest.java,LlmToolControllerTest.java,McpProxyClientTest.java,McpErrorNormalizerTest.java}
         └── support/LogCapture.java                # 测试用日志捕获器，service 固定 platform-app
 ```
@@ -54,6 +70,12 @@ platform-java/
 
 - 启动入口 `PlatformApplication.main`：读取 `WCOW_LOG_LEVEL` 原始值，调用 `LogLevelResolver.apply()` 写入系统属性 `wcow.log.level`；非法值先输出 WARN（提示回退 INFO），再输出 INFO 日志“日志级别已生效: `<级别>`”，最后执行 `SpringApplication.run`。
 - 请求流程：`TraceContextWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE)`）读取 `X-Trace-Id`（缺失或空白生成去连字符 32 位 UUID）与 `X-Trace-Step`（缺失、非法或小于 1 归一为 1），写入 exchange 属性 `wcow.traceContext` 与响应头；`doFinally` 按状态码记录访问日志（`request completed method=... path=... status=... durationMs=...`）；`/api/v1/health` 与 `/actuator/health` 状态码小于 400 时不输出访问日志。
+- 幂等流程：`IdempotencyWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE + 5)`）仅拦截携带 `Idempotency-Key` 的 POST，校验 key 长度 1 到 64 且仅含 `[A-Za-z0-9_-]`；命中 `wcow:idem:{key}` 时按缓存 JSON 重放首次状态码、Location 与响应体；未命中时用 `ServerHttpResponseDecorator` 捕获响应并在状态码小于 500 时写入缓存（TTL 24 小时），写缓存失败仅记 ERROR 日志不影响本次响应。
+- 鉴权流程：`AuthWebFilter`（`@Order(Ordered.HIGHEST_PRECEDENCE + 10)`）按 `AuthPaths` 白名单放行 `/api/v1/health`、`/actuator/health`、`/mcp/**`、`POST /api/v1/users`、`POST /api/v1/sessions`、`PATCH /api/v1/sessions/current`；白名单携带 Authorization 时仅做忽略过期的签名解析写入 `SubjectContext`，失败只记 DEBUG；受保护请求提取 Authorization（兼容 `Bearer ` 大小写不敏感与裸 token），调用 `SessionService#auth` 校验令牌签名、过期时间与 Redis 会话版本，通过后写入 `SubjectContext.ATTRIBUTE_USER_ID`，失败由过滤器直接写 401/500 的 `ErrorDto`。
+- 会话流程：`SessionService#generate` 以 `AtomicLong` 生成单调递增版本号并写入 `wcow:session:ver:{userId}`（TTL 7 天），用同一版本号签发 access/refresh；`auth` 要求令牌 `ver` 等于 Redis 当前版本；`refresh` 首次轮换版本并写 `wcow:session:replay:{userId}:{oldVersion}`（TTL 10 秒），版本不一致时 replay 命中且等于当前版本才幂等补发；`logout` 宽松解析 refresh 失败再解析 access，推进版本号使全部旧令牌失效；单账号再次登录直接覆盖版本号，实现单点登录。
+- 注册登录流程：`UserService#create` 邮箱与 displayName 去空白转小写，BCrypt（强度 12）哈希后写入 `users`，PG 23505 映射 409；`UserService#authenticate` 校验邮箱密码后由 `SessionController#create` 签发会话，`PATCH /api/v1/sessions/current` 刷新，`DELETE /api/v1/sessions/current` 登出。
+- 团队与邀请流程：`TeamService` 负责团队 CRUD、`isCreator` 与 `isMember`；`isMember` 读取版本号（缺省 1）并检查 `wcow:team:members:{teamId}:v{version}`，未命中时回查创建者与 `team_members` 回填集合并 EXPIRE 600 秒；`removeMember` 删除成员后 INCR 版本号使旧缓存失效；`InviteService` 生成 8 位免混淆邀请码（`SecureRandom`，字符集去除 I、O、0、1），`SET NX EX` 写入 `wcow:invite:{code}`，加入成功后删除邀请码。
+- 项目流程：`ProjectService` 创建、分页、详情、局部更新与删除均先校验项目存在性与 `TeamService#isMember`；`repoUrl` 去空白，空串转 null，全空白 400，非空值重复（23505）返回 409；删除在事务内按 `secrets` → `tasks` → `projects` 顺序清理，`audit_logs` 与 `events` 保留。
 - 异常流程：`PlatformExceptionHandler` 处理 `PlatformException`（按 `ErrorCode` 映射状态码与 `retryable`，5xx 记录 ERROR、4xx 不额外记录）、`ResponseStatusException`（404 归一 `NOT_FOUND`，其余状态原样返回空响应体）、`WebExchangeBindException`（400 `INVALID_ARGUMENT`）与兜底 `Exception`（500 `INTERNAL` 并记录 ERROR）；`ErrorDto.traceId` 优先取 exchange 属性中的追踪上下文，缺失时兜底生成去连字符 UUID 并写回属性。
 - 代理流程：`McpProxyController.proxy` 校验服务名是否在 `wcow.gateway.upstreams` 中（否则 `NOT_FOUND`），校验协议版本（`initialize` 校验请求体 `params.protocolVersion`，其余校验 `MCP-Protocol-Version` 请求头，不匹配返回 400 `INVALID_ARGUMENT`），再调用 `McpProxyClient.forward` 转发；`McpProxyClient` 透传 `Mcp-Session-Id`、`Accept`、协议版本，并将下游 `X-Trace-Step` 设为当前 step + 1。
 - 响应处理：上游状态码 `>=400` 映射为 `UPSTREAM_ERROR`；`text/event-stream` 响应提取首个合法 JSON 的 `data:` 行后归一化；普通 JSON 响应经 `McpErrorNormalizer.normalizeToolResult` 与 `normalizeJsonRpcError` 归一化后返回；转发异常经 `onErrorResume` 转为 `ErrorDto` 并记录 ERROR 日志。
@@ -65,6 +87,19 @@ platform-java/
 | 名称 | 默认值 | 作用 | 来源文件 |
 | --- | --- | --- | --- |
 | `SERVER_PORT` | `8080` | 服务监听端口，Spring Boot 环境变量覆盖 `server.port` | `src/main/resources/application.yml` |
+| `POSTGRES_HOST` | `postgres` | PostgreSQL 主机 | `application.yml` / `infra/compose/docker-compose.yml` |
+| `POSTGRES_PORT` | `5432` | PostgreSQL 端口 | 同上 |
+| `POSTGRES_DB` | `wcow` | 数据库名 | 同上 |
+| `POSTGRES_USER` | `wcow` | 数据库用户 | 同上 |
+| `POSTGRES_PASSWORD` | `wcow` | 数据库密码 | 同上 |
+| `REDIS_HOST` | `redis` | Redis 主机 | `application.yml` / `infra/compose/docker-compose.yml` |
+| `REDIS_PORT` | `6379` | Redis 端口 | 同上 |
+| `REDIS_PASSWORD` | `wcow` | Redis 密码 | 同上 |
+| `JWT_ACCESS_SECRET` | 无（必填，≥32 字节） | access 令牌 HS256 密钥 | `application.yml` / `infra/secrets/jwt.env` |
+| `JWT_REFRESH_SECRET` | 无（必填，≥32 字节） | refresh 令牌 HS256 密钥 | 同上 |
+| `wcow.jwt.prefix` | `bearer` | Authorization 令牌前缀，解析大小写不敏感 | `application.yml` / `JwtProperties` |
+| `wcow.jwt.access.ttl` | `3600` | access 令牌有效期，秒 | `application.yml` / `JwtProperties` |
+| `wcow.jwt.refresh.ttl` | `604800` | refresh 令牌有效期，秒 | `application.yml` / `JwtProperties` |
 | `wcow.gateway.upstreams.mcp-code` | `http://mcp-code:9101/mcp` | 上游 mcp-code MCP 端点 | `application.yml` / `UpstreamProperties` |
 | `wcow.gateway.upstreams.mcp-intel` | `http://mcp-intel:9102/mcp` | 上游 mcp-intel MCP 端点 | 同上 |
 | `wcow.gateway.upstreams.mcp-sandbox` | `http://mcp-sandbox:9103/mcp` | 上游 mcp-sandbox MCP 端点 | 同上 |
@@ -78,9 +113,9 @@ platform-java/
 
 ## 5. 依赖关系
 
-- 运行时：Spring Boot WebFlux、Spring Boot Validation、Spring Boot Actuator、Reactor Netty、Log4j2（全局排除 Logback 与 `spring-boot-starter-logging`，排除 Netty 原生库以使用 JDK NIO）。
-- 测试：JUnit 5、Spring Boot Test、Reactor Test、ArchUnit 1.5.1。
-- 包级依赖方向：`common..` 不依赖 `app..` 与 `gateway..`；`app..` 不依赖 `gateway..`；`gateway..` 不依赖 `app..`；`web..` 与 `logging..` 只依赖 `common..`、Spring 与 Log4j2。
+- 运行时：Spring Boot WebFlux、Spring Boot Validation、Spring Boot Actuator、Spring Boot Data Redis、Spring Security Crypto、PostgreSQL JDBC 驱动、MyBatis-Plus Spring Boot 4 Starter 3.5.19 与 mybatis-plus-jsqlparser 3.5.19、Reactor Netty、Log4j2（全局排除 Logback 与 `spring-boot-starter-logging`，排除 Netty 原生库以使用 JDK NIO）。
+- 测试：JUnit 5、Spring Boot Test、Reactor Test、ArchUnit 1.5.1、Mockito。
+- 包级依赖方向：`common..` 不依赖 `app..` 与 `gateway..`；`app..` 不依赖 `gateway..`；`gateway..` 不依赖 `app..`；`web..` 与 `logging..` 只依赖 `common..`、Spring（含 Spring Data Redis）与 Log4j2。
 - 合并后不再存在 `platform-common`、`platform-app`、`platform-gateway` 三个 Gradle 子项目及其互相依赖。
 
 ## 6. 对外契约与接口
@@ -89,13 +124,25 @@ platform-java/
 | --- | --- | --- |
 | `/api/v1/health` | GET | 返回 `{"status":"ok","service":"platform-app"}`，HTTP 200 |
 | `/actuator/health` | GET | Actuator 健康检查端点 |
+| `/api/v1/users` | POST | 注册用户，201 + `Location`，唯一冲突 409 |
+| `/api/v1/sessions` | POST | 邮箱密码登录，201 + `Location` 与服务令牌（含 refreshToken），密码错误 401 |
+| `/api/v1/sessions/current` | PATCH | 用 refreshToken 刷新会话，200 |
+| `/api/v1/sessions/current` | DELETE | 登出会话使旧令牌失效，204，需鉴权 |
+| `/api/v1/teams` | GET/POST | 我的团队分页列表 / 创建团队（201 + `Location`） |
+| `/api/v1/teams/{teamId}` | GET/PATCH/DELETE | 团队详情 / 仅创建者可改名 / 仅创建者可删除（204） |
+| `/api/v1/teams/{teamId}/invitations` | POST | 仅创建者生成邀请码（201 + `Location`） |
+| `/api/v1/team-memberships` | POST | 使用邀请码加入团队（201 + `Location`） |
+| `/api/v1/teams/{teamId}/members/{userId}` | DELETE | 仅创建者移除成员（204） |
+| `/api/v1/projects` | GET/POST | 所属团队项目分页列表 / 创建项目（201 + `Location`） |
+| `/api/v1/projects/{projectId}` | GET/PATCH/DELETE | 项目详情 / 局部更新 / 删除（204） |
 | `/mcp/{service}` | POST | 代理到 `wcow.gateway.upstreams` 配置的上游服务，`service` 为 `mcp-code`/`mcp-intel`/`mcp-sandbox` |
 | `/mcp/llm` | POST | LLM 工具 MCP 协议桩：`initialize`、`notifications/initialized`、`tools/list`、`tools/call` |
 | 其他路径 | 任意 | 未实现路径返回 404 与 `ErrorDto`（`NOT_FOUND`） |
 
 - 统一协议版本：`2025-11-25`（`McpProtocolConstant.VERSION`），不匹配返回 400 `INVALID_ARGUMENT`。
 - 错误结构对应 `contracts/common/error.schema.json`；日志结构对应 `contracts/common/log.schema.json`，`service` 固定 `platform-app`。
-- 请求/响应追踪头：`X-Trace-Id`、`X-Trace-Step`。
+- 请求/响应追踪头：`X-Trace-Id`、`X-Trace-Step`；幂等请求头：`Idempotency-Key`。
+- Redis key 均已在 `docs/redis-key-spec.md` 登记：`wcow:session:ver:{userId}`、`wcow:session:replay:{userId}:{oldVersion}`、`wcow:team:ver:{teamId}`、`wcow:team:members:{teamId}:v{version}`、`wcow:invite:{code}`、`wcow:idem:{key}`。
 - `ToolCatalogGen.SERVICE_TOOLS` 与 `LLM_CHAT_DESCRIPTOR_JSON` 为生成内容，禁止手工修改。
 
 ## 7. 日志与错误处理
@@ -104,11 +151,13 @@ platform-java/
 - 追踪上下文在 Reactor 回调中由 `TraceContextLog` 显式写入/清理 `ThreadContext`，避免线程切换丢字段。
 - 访问日志由 `TraceContextWebFilter` 记录：5xx 记 ERROR、4xx 记 WARN、其余记 INFO，带当前请求 `traceId` 与 `step`；`/api/v1/health`、`/actuator/health` 状态码小于 400 时不输出访问日志。
 - 业务异常通过 `PlatformException` 抛出，由 `PlatformExceptionHandler` 按 `ErrorCode` 映射状态码与 `retryable`；4xx 不额外记录 ERROR，5xx 与未预期异常记录带 `traceId`、`step`、`error` 的 ERROR 日志。
+- `AuthWebFilter` 在令牌校验失败时直接写 `ErrorDto`：未登录/登录过期 401 `UNAUTHENTICATED`，Redis 异常 500 `INTERNAL` 并记录 ERROR；`PlatformException` 的 4xx 不重复记录 ERROR。
+- `IdempotencyWebFilter` 在 key 非法时写 400 `INVALID_ARGUMENT`，Redis 读失败写 500 `INTERNAL` 并记录 ERROR，写缓存失败仅记录 ERROR。
 - 错误归一化规则：`PlatformException` 保留原错误码；超时类异常（`ReadTimeoutException`、`TimeoutException`、类名含 `Timeout`）映射为可重试 `TIMEOUT`；其余映射为 `UPSTREAM_ERROR`；JSON-RPC 错误码 `-32700/-32600/-32602`→`INVALID_ARGUMENT`、`-32601`→`NOT_FOUND`、`-32603`→`INTERNAL`、其余→`UPSTREAM_ERROR`；全部归一化方法接收调用方 traceId，禁止内部随机生成。
 
 ## 8. 测试与门禁
 
-- 测试文件：`architecture/ArchitectureTest`、`architecture/ErrorCodeContractTest`、`architecture/ToolCatalogContractTest`、`common/trace/TraceContextDtoTest`、`app/HealthControllerTest`、`logging/JsonLogLayoutTest`、`web/TraceContextWebFilterTest`、`web/PlatformExceptionHandlerTest`、`gateway/McpProxyControllerTest`、`gateway/McpProxyClientTest`、`gateway/LlmToolControllerTest`、`gateway/McpErrorNormalizerTest`（辅助类 `support/LogCapture`）。
+- 测试文件：`architecture/ArchitectureTest`、`architecture/ErrorCodeContractTest`、`architecture/ToolCatalogContractTest`、`common/trace/TraceContextDtoTest`、`app/HealthControllerTest`、`app/AuthFlowIntegrationTest`、`app/auth/JwtUtilTest`、`app/auth/BcryptUtilTest`、`app/auth/SessionServiceTest`、`app/auth/AuthWebFilterTest`、`app/user/UserServiceTest`、`app/user/UserControllerTest`、`app/team/TeamServiceTest`、`app/team/InviteServiceTest`、`app/project/ProjectServiceTest`、`logging/JsonLogLayoutTest`、`web/TraceContextWebFilterTest`、`web/PlatformExceptionHandlerTest`、`web/IdempotencyWebFilterTest`、`gateway/McpProxyControllerTest`、`gateway/McpProxyClientTest`、`gateway/LlmToolControllerTest`、`gateway/McpErrorNormalizerTest`（辅助类 `support/LogCapture`）。
 - 定向测试命令：
 
 ```bash
@@ -125,6 +174,10 @@ cd services/platform-java && ./gradlew bootJar --max-workers=1
 - `TraceContextLog` 每次输出前后必须 put/clear `ThreadContext`；响应头 `X-Trace-Id`、`X-Trace-Step` 必须回写同值，错误响应 `ErrorDto.traceId` 必须与当前请求一致。
 - Java 记录类名以 `Dto` 结尾，字符串去空白使用 `String#strip()`，字符串判空使用 `StringUtils`，禁止 `import static` 引入常量。
 - 保持单一 `bootJar` 输出 `build/libs/platform-app.jar`；禁止引入 Spring MVC 依赖导致 Boot 退回 Servlet 栈。
+- 改造的 Mapper 位于 `com.wcow.platform.app`，由 `MybatisPlusConfig` 的 `@MapperScan("com.wcow.platform.app")` 统一扫描；分页使用 `PaginationInnerInterceptor(DbType.POSTGRE_SQL)`。
+- 所有控制器返回 `Mono<ResponseEntity<...>>`，阻塞的 JDBC / BCrypt / Redis 调用必须经 `Mono.fromCallable(...).subscribeOn(Schedulers.boundedElastic())` 或 `Mono.fromRunnable(...).subscribeOn(...)` 包装，禁止在事件循环线程执行阻塞操作。
+- DTO 中 Long 字段一律在 Java 端转字符串，不修改全局 ObjectMapper 序列化规则，避免影响 MCP 代理透传。
+- JWT 密钥必须通过 `infra/secrets/jwt.env` 注入，禁止写入 `infra/compose/.env-*` 或提交到仓库；密钥少于 32 字节时应用启动失败。
 - 修改后执行 `spotlessCheck`。
 
 ## 10. 关联文档
@@ -134,4 +187,5 @@ cd services/platform-java && ./gradlew bootJar --max-workers=1
 - [docs/logging-spec.md](../logging-spec.md)
 - [docs/contract-spec.md](../contract-spec.md)
 - [docs/api-development-spec.md](../api-development-spec.md)
+- [docs/redis-key-spec.md](../redis-key-spec.md)
 - 契约：`contracts/common/error.schema.json`、`contracts/common/log.schema.json`、`contracts/mcp/tool.schema.json`、`contracts/mcp/tools/*.json`、`contracts/http/openapi.yaml`

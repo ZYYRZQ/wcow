@@ -3,12 +3,42 @@ spring:
   main:
     # 关闭启动 banner，避免向 stdout 输出非 JSON 行
     banner-mode: off
+  datasource:
+    # PostgreSQL 连接信息全部由环境变量提供，默认值对齐 Compose 内部网络服务名
+    url: jdbc:postgresql://${POSTGRES_HOST:postgres}:${POSTGRES_PORT:5432}/${POSTGRES_DB:wcow}
+    username: ${POSTGRES_USER:wcow}
+    password: ${POSTGRES_PASSWORD:wcow}
+    driver-class-name: org.postgresql.Driver
+  data:
+    redis:
+      # Redis 连接信息全部由环境变量提供，默认值对齐 Compose 内部网络服务名
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:wcow}
+
+mybatis-plus:
+  global-config:
+    # 关闭 MyBatis-Plus 启动横幅，避免向 stdout 输出非 JSON 行
+    banner: false
 
 server:
   # 服务监听端口，可通过环境变量 SERVER_PORT 覆盖
   port: 8080
 
 wcow:
+  jwt:
+    # 令牌前缀，解析 Authorization 时大小写不敏感且可省略
+    prefix: bearer
+    access:
+      # access 令牌签名密钥，至少 32 字节，由环境变量注入
+      secret: ${JWT_ACCESS_SECRET}
+      # access 令牌有效期，单位秒
+      ttl: 3600
+    refresh:
+      # refresh 令牌签名密钥，至少 32 字节，与 access 密钥互相独立
+      secret: ${JWT_REFRESH_SECRET}
+      # refresh 令牌有效期，单位秒
+      ttl: 604800
   gateway:
     # 上游 MCP 服务映射：服务名 -> MCP 端点 URL，对应 UpstreamProperties.upstreams
     upstreams:

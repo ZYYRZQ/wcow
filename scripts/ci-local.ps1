@@ -86,6 +86,22 @@ if ($Compose) {
             "ZO_ROOT_USER_PASSWORD=$password"
         ) -Encoding ascii
     }
+    # JWT 双密钥文件不入库；仅缺失时生成，已存在时不覆盖，避免重置本地会话
+    $jwtFile = Join-Path $secretsDir "jwt.env"
+    if (-not (Test-Path $jwtFile)) {
+        New-Item -ItemType Directory -Force -Path $secretsDir | Out-Null
+        # 每套密钥 48 字节随机数做 Base64 编码，满足至少 32 字节强度要求
+        $accessBytes = New-Object byte[] 48
+        $refreshBytes = New-Object byte[] 48
+        [System.Security.Cryptography.RandomNumberGenerator]::Fill($accessBytes)
+        [System.Security.Cryptography.RandomNumberGenerator]::Fill($refreshBytes)
+        $accessSecret = [Convert]::ToBase64String($accessBytes)
+        $refreshSecret = [Convert]::ToBase64String($refreshBytes)
+        Set-Content -Path $jwtFile -Value @(
+            "JWT_ACCESS_SECRET=$accessSecret"
+            "JWT_REFRESH_SECRET=$refreshSecret"
+        ) -Encoding ascii
+    }
     try {
         # 前置条件：Docker 可用；--wait 会等待全部服务健康检查通过
         Invoke-Checked { docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.test.yml up -d --build --wait }

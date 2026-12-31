@@ -47,6 +47,16 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     // 日志实现：Log4j2，配合自定义 JSON Layout 输出统一日志结构
     implementation 'org.springframework.boot:spring-boot-starter-log4j2'
+    // Redis 客户端：会话版本号、成员关系缓存、邀请码与幂等缓存
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    // 密码哈希与校验：BCrypt
+    implementation 'org.springframework.security:spring-security-crypto'
+    // PostgreSQL JDBC 驱动
+    implementation 'org.postgresql:postgresql'
+    // MyBatis-Plus：Spring Boot 4 适配版本，无 BOM 管理需固定版本
+    implementation 'com.baomidou:mybatis-plus-spring-boot4-starter:3.5.19'
+    // MyBatis-Plus 分页插件依赖的 SQL 解析器，与主版本保持一致
+    implementation 'com.baomidou:mybatis-plus-jsqlparser:3.5.19'
     // 编译期生成 Log4j2 自定义插件注册文件，避免运行时 package 扫描弃用告警
     annotationProcessor 'org.apache.logging.log4j:log4j-core'
     // 测试依赖：Spring Boot 测试支持

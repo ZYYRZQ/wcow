@@ -33,7 +33,9 @@ command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wcow}", "--appendo
 
 | key | 类型 | 值 | TTL | 写入方 | 读取方 | 落地 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `wcow:session:refresh:{userId}:{jti}` | STRING | refresh token 的 SHA-256 十六进制摘要 | 7 天 | platform-app（M2）登录与刷新 | platform-app（M2）刷新校验、登出删除 | S3 | refresh token 服务端状态 |
+| `wcow:session:ver:{userId}` | STRING | 会话版本号整数 | 7 天 | platform-app（M2）登录 / 刷新 / 登出 | platform-app（M2）鉴权过滤器 | S3 | 单点会话版本，令牌 `ver` 必须等于当前值才放行 |
+| `wcow:session:replay:{userId}:{oldVersion}` | STRING | 刷新后的新版本号整数 | 10 秒 | platform-app（M2）刷新 | platform-app（M2）刷新幂等 | S3 | 并发 / 重试刷新 10 秒窗口内返回当前版本令牌 |
+| `wcow:idem:{key}` | STRING | 首次响应 JSON（`status`、`location`、`body`） | 24 小时 | platform-app（M2）幂等过滤器 | platform-app（M2）幂等过滤器 | S3 | `Idempotency-Key` 同键重复提交返回首次结果 |
 | `wcow:team:ver:{teamId}` | STRING | 团队成员关系版本号整数，初始 1 | 无 | platform-app（M2）成员移除时 INCR | platform-app（M2）会话校验 | S3 | 成员关系失效控制 |
 | `wcow:team:members:{teamId}:v{version}` | SET | 成员 userId 集合（含创建者） | 10 分钟 | platform-app（M2）缓存回填 | platform-app（M2）成员关系校验 | S3 | 成员集合缓存，版本号自增后旧 key 自然失效 |
 | `wcow:invite:{code}` | STRING | teamId | 24 小时 | platform-app（M2）邀请码生成（SET NX，code 为 8 位大写字母数字，去除 I/O/0/1） | platform-app（M2）加入校验，成功后 DEL | S3 | 邀请码 |
