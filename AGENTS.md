@@ -33,6 +33,8 @@
 | HTTP 接口设计（RESTful、状态码、分页、错误、OpenAPI） | [docs/api-development-spec.md](docs/api-development-spec.md) |
 | 环境职责、Compose、env 变量、依赖与版本规则、日志级别实现、CI 任务与镜像推送 | [docs/engineering-spec.md](docs/engineering-spec.md) |
 | 日志框架总体架构、契约字段、追踪传播、各服务实现结构、Vector/OpenObserve 配置与查询 | [docs/logging-spec.md](docs/logging-spec.md) |
+| Redis key 命名前缀、类型、TTL、淘汰策略与变更规范 | [docs/redis-key-spec.md](docs/redis-key-spec.md) |
+| RabbitMQ 交换机、队列、绑定、死信拓扑与加载机制 | [infra/rabbitmq/README.md](infra/rabbitmq/README.md) |
 | 模块文档、关键代码注释、变更前文档影响评估与文档代码一致性 | [docs/documentation-spec.md](docs/documentation-spec.md) |
 | 数据库迁移与库表说明（版本化 SQL 脚本，不引入 Flyway，说明只维护 `db/README.md`） | [db/README.md](db/README.md) |
 

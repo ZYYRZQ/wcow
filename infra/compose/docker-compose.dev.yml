@@ -13,13 +13,11 @@ services:
   redis:
     ports:
       - "6379:6379"
-    # dev 持久化：挂载 /data 保存 AOF 与 RDB 文件
+    # dev 持久化：挂载 /data 保存 AOF 与 RDB 文件；AOF 与内存参数由基础编排统一提供，dev 仅保留数据目录绑定
     volumes:
       - type: bind
         source: ${WCOW_DATA_DIR}/redis
         target: /data
-    # dev 开启 AOF 持久化，每秒刷盘，避免仅依赖 RDB 定时快照
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wcow}", "--appendonly", "yes", "--appendfsync", "everysec"]
   # 暴露 RabbitMQ AMQP 端口与管理界面端口
   rabbitmq:
     ports:

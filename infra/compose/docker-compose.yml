@@ -40,8 +40,8 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-wcow}
       TZ: Asia/Shanghai
-    # 启动时通过 --requirepass 指定访问密码
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wcow}"]
+    # 启动参数：密码认证 + AOF 每秒刷盘 + 内存上限 256mb 且禁止淘汰（写满报错，保护版本号与审计缓冲）
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wcow}", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     networks:
       - wcow-internal
     logging: *default-logging
@@ -59,6 +59,24 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-wcow}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-wcow}
       TZ: Asia/Shanghai
+    # 入口脚本负责降权启动 broker，待节点就绪后导入预声明拓扑（避免 load_definitions 跳过默认用户初始化）
+    entrypoint: ["/bin/sh", "/etc/rabbitmq/entrypoint.sh"]
+    volumes:
+      # 只读挂载预声明拓扑定义，节点就绪后由 entrypoint.sh 导入交换机、队列与绑定
+      - type: bind
+        source: ../rabbitmq/definitions.json
+        target: /etc/rabbitmq/definitions.json
+        read_only: true
+      # 只读挂载节点配置，关闭 guest 远程访问
+      - type: bind
+        source: ../rabbitmq/rabbitmq.conf
+        target: /etc/rabbitmq/rabbitmq.conf
+        read_only: true
+      # 只读挂载入口脚本，负责启动 broker 与幂等导入拓扑定义
+      - type: bind
+        source: ../rabbitmq/entrypoint.sh
+        target: /etc/rabbitmq/entrypoint.sh
+        read_only: true
     networks:
       - wcow-internal
     logging: *default-logging

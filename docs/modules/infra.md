@@ -7,7 +7,7 @@
 
 `infra` 负责本地与 CI 环境的容器编排、环境变量、日志采集配置与本地密钥目录约定。
 
-- 负责：11 个服务的 Compose 基础编排与 dev/test/prod 覆盖文件、三份 `.env-*` 变量文件、Vector 采集与转发配置、`infra/secrets/` 密钥目录约定。
+- 负责：11 个服务的 Compose 基础编排与 dev/test/prod 覆盖文件、三份 `.env-*` 变量文件、Vector 采集与转发配置、RabbitMQ 拓扑定义与配置（`infra/rabbitmq/`）、`infra/secrets/` 密钥目录约定。
 - 不负责：服务镜像构建内容（在各服务 Dockerfile）、CI 流程（在 `.github/workflows/ci.yml`）、应用日志格式化（在各服务代码）。
 - 边界：`infra/secrets/` 仅 `.gitkeep` 入库，密钥文件不入库、不打入镜像。
 
@@ -23,6 +23,11 @@ infra/
 │   ├── .env-dev                        # dev 环境变量（含 WCOW_LOG_DIR、WCOW_DATA_DIR、WCOW_LOG_LEVEL、WCOW_GH_*）
 │   ├── .env-test                       # test 环境变量（WCOW_LOG_DIR=../../logs、WCOW_LOG_LEVEL 等）
 │   └── .env-prod                       # prod 占位（真实值部署前填写）
+├── rabbitmq/
+│   ├── definitions.json                # 拓扑定义：3 个交换机、3 个队列、4 条绑定（含 DLX 参数）
+│   ├── rabbitmq.conf                   # 节点配置：仅禁止 guest 远程访问（loopback_users.guest=true）
+│   ├── entrypoint.sh                   # 入口脚本：降权启动 broker，就绪后 import_definitions 幂等导入拓扑
+│   └── README.md                       # 拓扑表、设计决策、加载机制与变更规范
 ├── secrets/
 │   └── .gitkeep                        # 目录占位，密钥文件（openobserve.env、github-app.pem、apifox.json）不入库
 └── vector/
@@ -39,6 +44,8 @@ infra/
 - 依赖关系：`platform-app` → postgres/redis/rabbitmq（healthy）+ mcp-code/mcp-intel/mcp-sandbox（healthy）+ vector（started）；`orchestrator` → platform-app（healthy）+ vector（started）；`web` → platform-app（healthy）+ vector（started）；`mcp-code`/`mcp-intel`/`mcp-sandbox` → vector（started）；`vector` → openobserve（started）。
 - 健康检查：11 个服务均配置 healthcheck（`pg_isready`、`redis-cli ping`、`rabbitmq-diagnostics ping`、`curl`/`wget`/Python 标准库请求各服务健康端点、OpenObserve `/openobserve --version`、Vector `8686/health`）。
 - PostgreSQL 初始化：`postgres` 服务只读挂载 `../../db` 到 `/docker-entrypoint-initdb.d`，空 PGDATA 首次启动按文件名顺序执行 `*.sql`；已有数据目录不自动重跑，手工执行命令见 `db/README.md` 与 `docs/engineering-spec.md` 第 2 节。
+- Redis 启动与持久化：基础编排固定 `--requirepass ${REDIS_PASSWORD:-wcow} --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction`，AOF 全环境开启且写满内存报错不淘汰；dev 覆盖只挂载 `${WCOW_DATA_DIR}/redis` 到 `/data`，不再覆盖 `command`；key 规范见 `docs/redis-key-spec.md`。
+- RabbitMQ 拓扑初始化：基础编排将 `infra/rabbitmq/definitions.json`、`rabbitmq.conf`、`entrypoint.sh` 只读挂载到 `/etc/rabbitmq/`；`entrypoint.sh` 降权启动 broker，`rabbitmqctl await_startup` 等待节点就绪后执行 `rabbitmqctl import_definitions` 幂等导入 `wcow.task` / `wcow.event` / `wcow.dlx` 交换机，`wcow.task` / `wcow.event` 队列（DLX 指向 `wcow.dlx`，rk 分别为 `task` / `event`），`wcow.dlq` 死信队列与 4 条绑定；不使用 `management.load_definitions`（该项会跳过默认用户与 vhost 初始化，导致 `RABBITMQ_DEFAULT_*` 失效）；dev 持久化 mnesia，test 随 `down -v` 重建后重新导入。
 - Vector 采集链路：`docker_logs` 源按 `include_labels: [wcow.service]` 采集 → `parse_wcow_logs` remap 校验白名单（6 个服务，否则 `abort`），`parse_json` 成功则以业务 JSON 为根对象并覆盖 `service`、附加 `containerName`，失败则生成 `level=ERROR`、`parseError=true` 的 fallback → HTTP sink 以 Basic 认证（`${ZO_ROOT_USER_EMAIL}`/`${ZO_ROOT_USER_PASSWORD}`）POST 到 `http://openobserve:5080/api/default/wcow-logs/_multi`，`newline_delimited` JSON，磁盘缓冲 `max_size=268435488`、`when_full=drop_newest`。
 
 ## 4. 配置项与环境变量
@@ -57,6 +64,9 @@ infra/
 
 | 配置项 | 默认值 | 作用 | 来源文件 |
 | --- | --- | --- | --- |
+| redis `command` | `--appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction` | AOF 每秒刷盘、内存上限 256mb 且禁止淘汰 | `docker-compose.yml`（redis） |
+| `loopback_users.guest` | `true` | 禁止 guest 从非本机登录 | `infra/rabbitmq/rabbitmq.conf` |
+| rabbitmq `entrypoint` | `/bin/sh /etc/rabbitmq/entrypoint.sh` | 启动 broker 并在节点就绪后导入拓扑定义 | `docker-compose.yml`（rabbitmq） |
 | `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION` | `true` | Vector 0.64 开启环境变量插值以读取凭据 | `docker-compose.yml`（vector） |
 | `ZO_COMPACT_DATA_RETENTION_DAYS` | `7` | OpenObserve 数据保留天数 | `docker-compose.yml`（openobserve） |
 | `ZO_COMPACT_PARQUET_COMPRESSION` | `zstd` | OpenObserve Parquet 压缩算法 | 同上 |
@@ -103,6 +113,8 @@ uv run --package wcow-repo-tools wcow-tools smoke-compose
 - OpenObserve 镜像为 distroless，healthcheck 使用 `/openobserve --version`。
 - Vector 0.64 默认关闭环境变量插值，需保留 `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true`。
 - 修改 `depends_on` 条件时同步 `docs/engineering-spec.md` 第 2 节与 `README.md` 4.1。
+- 修改 `infra/rabbitmq/definitions.json` 时同步 `infra/rabbitmq/README.md` 与本文件第 4 节；已存在队列的 `arguments` 变更经幂等导入不生效，需删除队列重建。
+- 修改 Redis 启动参数或 Redis key 注册表时同步 `docs/redis-key-spec.md` 与本文件第 3、4 节。
 - 修改 `db/` 迁移脚本时同步 `db/` 同名说明文档与 `docs/engineering-spec.md`、`README.md`；已发布版本禁止修改，结构变更新增版本文件。
 
 ## 10. 关联文档

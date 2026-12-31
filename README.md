@@ -53,6 +53,7 @@ wcow/
 │   └── web/                     # :3000
 ├── infra/
 │   ├── compose/                 # base / dev / test / prod 编排与 .env-dev / .env-test / .env-prod
+│   ├── rabbitmq/                # RabbitMQ 拓扑声明（definitions.json、rabbitmq.conf、entrypoint.sh）与拓扑说明 README.md
 │   ├── vector/vector.yaml       # Vector 采集与转发配置
 │   └── secrets/                 # 本地密钥目录（仅 .gitkeep 入库）
 ├── scripts/                     # 本地 CI 脚本 ci-local.sh / ci-local.ps1

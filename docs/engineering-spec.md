@@ -18,6 +18,8 @@
   - 中间件与上游就绪依赖使用 `condition: service_healthy`：`platform-app` → postgres/redis/rabbitmq 与 mcp-code/mcp-intel/mcp-sandbox；`web` → platform-app；`orchestrator` → platform-app。
   - 日志采集链路使用 `condition: service_started`：6 个业务服务 → vector、`vector` → openobserve；采集链路不阻塞业务启动，Vector 自带重连。
 - `up --wait` 会等待全部 11 个服务的 healthcheck 通过，与 `depends_on` 条件无关。
+- Redis 启动参数：基础编排 `redis` 服务固定启动参数 `--requirepass ${REDIS_PASSWORD:-wcow} --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction`，AOF 全环境开启；dev 覆盖仅追加数据目录绑定，不再覆盖 `command`。
+- RabbitMQ 拓扑声明：基础编排 `rabbitmq` 服务将 `infra/rabbitmq/definitions.json`、`rabbitmq.conf`、`entrypoint.sh` 只读挂载到 `/etc/rabbitmq/`，入口脚本启动 broker 并等待节点就绪后执行 `rabbitmqctl import_definitions` 幂等导入 `wcow.task`、`wcow.event`、`wcow.dlx` 交换机与 `wcow.task`、`wcow.event`、`wcow.dlq` 队列及绑定（不使用 `management.load_definitions`，避免跳过默认用户初始化导致环境变量账号失效）；详细拓扑与变更规范见 `infra/rabbitmq/README.md`。
 - PostgreSQL 初始化：`postgres` 服务将仓库 `db/` 只读挂载到 `/docker-entrypoint-initdb.d`，空 PGDATA 首次启动按文件名顺序自动执行 `*.sql`（当前 `db/V1.0.0.sql`），已有数据目录不自动重跑；已有实例手工执行：
 
 ```bash

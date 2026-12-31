@@ -1,0 +1,19 @@
+{
+  "rabbit_version": "4.1",
+  "exchanges": [
+    {"name": "wcow.task", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+    {"name": "wcow.event", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+    {"name": "wcow.dlx", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {}}
+  ],
+  "queues": [
+    {"name": "wcow.task", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "wcow.dlx", "x-dead-letter-routing-key": "task"}},
+    {"name": "wcow.event", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "wcow.dlx", "x-dead-letter-routing-key": "event"}},
+    {"name": "wcow.dlq", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}}
+  ],
+  "bindings": [
+    {"source": "wcow.task", "vhost": "/", "destination": "wcow.task", "destination_type": "queue", "routing_key": "task", "arguments": {}},
+    {"source": "wcow.event", "vhost": "/", "destination": "wcow.event", "destination_type": "queue", "routing_key": "event", "arguments": {}},
+    {"source": "wcow.dlx", "vhost": "/", "destination": "wcow.dlq", "destination_type": "queue", "routing_key": "task", "arguments": {}},
+    {"source": "wcow.dlx", "vhost": "/", "destination": "wcow.dlq", "destination_type": "queue", "routing_key": "event", "arguments": {}}
+  ]
+}
