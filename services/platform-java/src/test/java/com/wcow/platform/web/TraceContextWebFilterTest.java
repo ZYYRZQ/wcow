@@ -1,8 +1,8 @@
 package com.wcow.platform.web;
 
-import com.wcow.platform.app.health.HealthController;
 import com.wcow.platform.common.trace.TraceConstant;
 import com.wcow.platform.common.trace.TraceContextDto;
+import com.wcow.platform.feature.health.HealthController;
 import com.wcow.platform.support.LogCapture;
 import java.util.ArrayList;
 import java.util.List;

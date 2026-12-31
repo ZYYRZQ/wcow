@@ -1,6 +1,6 @@
 package com.wcow.platform.web;
 
-import com.wcow.platform.app.team.dto.TeamDto;
+import com.wcow.platform.feature.team.dto.TeamDto;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;

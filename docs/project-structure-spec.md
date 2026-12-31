@@ -29,7 +29,7 @@ wcow/
 │   └── tests/
 ├── services/
 │   ├── platform-java/                     # Gradle 单项目（单一 JAR 与进程）
-│   │   └── src/main/java/com/wcow/platform/
+│   │   └── src/main/java/com/wcow/platform/  # 根包 PlatformApplication + common/config/feature/gateway/logging/web 子包
 │   ├── mcp-code-go/
 │   │   ├── cmd/mcp-code/main.go
 │   │   └── internal/{contract,logging,server,tools}/
@@ -73,7 +73,7 @@ wcow/
 
 | 模块 | 根包 / 模块路径 |
 | --- | --- |
-| `platform-java` | 单一项目包结构：`com.wcow.platform`（`PlatformApplication`、`common`、`app`、`gateway`、`logging`、`web`） |
+| `platform-java` | 单一项目包结构：`com.wcow.platform`（`PlatformApplication`、`common`、`config`、`feature`、`gateway`、`logging`、`web`） |
 | `mcp-code` | `wcow/mcp-code-go/internal/...`：`internal/logging`、`internal/server`、`internal/tools`、`internal/contract` |
 | `mcp-intel` | `wcow_mcp_intel`：`app.py`、`middleware.py`、`stub.py`、`logging_setup.py`、`contract/`（`spec.py`、`tools_gen.py`） |
 | `mcp-sandbox` | crate `wcow-mcp-sandbox`：`src/main.rs`、`src/lib.rs`、`src/logging.rs`、`src/stub.rs`、`src/server.rs`、`src/contract` |
@@ -81,28 +81,39 @@ wcow/
 | `repo-tools` | `wcow_tools` |
 | `web` | `src/lib`、`src/components`、`src/app`；根目录 `server-logger.mjs`、`server-log-format.mjs`、`server-log-format.d.mts`，日志测试在 `src/lib/logging/` |
 
+- `orchestrator` 轻量演进：源文件超过 20 个或出现两个及以上子域时，按 `wcow_orchestrator/<子域>/` 分包；MCP 客户端以 `Protocol` 接口与实现分离。
+- `web` 轻量演进：源文件超过 20 个或出现两个及以上子域时，按 `src/features/<子域>/` 目录组织，目录内只导出公开组件。
+
 ## 4. 依赖方向
 
 | 模块 | 允许依赖 | 禁止依赖 |
 | --- | --- | --- |
-| `platform-java` 的 `common..` | JDK、JUnit（测试） | `app..`、`gateway..` |
-| `platform-java` 的 `app..` | `common..`、Spring WebFlux | `gateway..` |
-| `platform-java` 的 `gateway..` | `common..`、Spring WebFlux | `app..` |
-| `platform-java` 的 `logging..` 与 `web..` | `common..`、Spring、Log4j2 | `app..`、`gateway..` |
+| `platform-java` 的 `common..` | JDK、Spring、Log4j2 | `config..`、`feature..`、`gateway..`、`web..`、`logging..` |
+| `platform-java` 的 `config..` | `common..`、MyBatis、Spring | `feature..`、`gateway..`、`web..` |
+| `platform-java` 的 `feature/auth..` | `common..`、`config..`、`logging..`、`feature/user/api..` | 其他 feature 非 api 包、`gateway..` |
+| `platform-java` 的 `feature/user..` | `common..`、`config..`、`logging..` | 其他全部 feature 包、`gateway..` |
+| `platform-java` 的 `feature/health..` | `common..`、`config..`、`logging..` | 其他全部 feature 包、`gateway..` |
+| `platform-java` 的 `feature/team..` | `common..`、`config..`、`logging..`、`feature/project/api..` | 其他 feature 非 api 包、`gateway..` |
+| `platform-java` 的 `feature/project..` | `common..`、`config..`、`logging..`、`feature/team/api..` | 其他 feature 非 api 包、`gateway..` |
+| `platform-java` 的 `gateway..` | `common..`、`logging..`、Spring WebFlux | `feature..`、`config..` |
+| `platform-java` 的 `logging..` 与 `web..` | `common..`、Spring、Log4j2 | `feature..`、`gateway..`、`config..` |
 | `orchestrator` | FastAPI、uvicorn | 平台应用、MCP 服务 |
 | `mcp-*` | 各自 SDK | 其他 MCP 服务、平台服务 |
 | `web` | Next.js、React | 后端服务实现代码 |
 
 ```text
-app ──> common <── gateway
-web / logging ──> common
+feature/auth ──> feature/user/api ──> common
+feature/team ──> feature/project/api ──> common
+feature/project ──> feature/team/api（仅 ProjectController 判权）
+config ──> common
+gateway / web / logging ──> common
 ```
 
 ## 5. 测试目录
 
 | 模块 | 测试目录 |
 | --- | --- |
-| `platform-java` | `src/test/java/com/wcow/platform/`：`common/trace/TraceContextDtoTest`、`app/HealthControllerTest`、`logging/JsonLogLayoutTest`、`web/TraceContextWebFilterTest`、`web/PlatformExceptionHandlerTest`、`gateway/McpProxyControllerTest`、`gateway/LlmToolControllerTest`、`gateway/McpProxyClientTest`、`gateway/McpErrorNormalizerTest`、`architecture/ArchitectureTest`、`architecture/ErrorCodeContractTest`、`architecture/ToolCatalogContractTest`、`support/LogCapture` |
+| `platform-java` | `src/test/java/com/wcow/platform/`：`common/trace/TraceContextDtoTest`、`common/util/BcryptUtilTest`、`feature/health/HealthControllerTest`、`feature/auth/{AuthFlowIntegrationTest,JwtUtilTest,SessionServiceTest,AuthWebFilterTest}`、`feature/user/{UserServiceTest,UserControllerTest}`、`feature/team/{TeamServiceTest,InviteServiceTest}`、`feature/project/{ProjectServiceTest,ProjectControllerTest}`、`logging/JsonLogLayoutTest`、`web/{TraceContextWebFilterTest,PlatformExceptionHandlerTest,IdempotencyWebFilterTest}`、`gateway/{McpProxyControllerTest,LlmToolControllerTest,McpProxyClientTest,McpErrorNormalizerTest}`、`architecture/{ArchitectureTest,ErrorCodeContractTest,ToolCatalogContractTest}`、`support/LogCapture` |
 | `mcp-code-go` | 与源码同包的 `*_test.go`：`internal/logging/logging_test.go`、`internal/server/server_test.go`、`internal/server/trace_test.go`、`internal/contract/contract_test.go` |
 | `mcp-intel-python` | `tests/`（`test_health.py`、`test_logging.py`、`test_tools.py`、`test_contract.py`） |
 | `mcp-sandbox-rust` | `src/logging.rs` 内 `#[cfg(test)]`、`src/server.rs` 内 `#[cfg(test)]`、`tests/`（`contract_test.rs`、`health_test.rs`、`main_error_test.rs`） |
@@ -112,11 +123,16 @@ web / logging ──> common
 
 ## 6. ArchUnit 规则清单
 
-1. `com.wcow.platform.common..` 不依赖 `com.wcow.platform.app..` 与 `com.wcow.platform.gateway..`。
-2. `com.wcow.platform.app..` 不依赖 `com.wcow.platform.gateway..`。
-3. `com.wcow.platform.gateway..` 不依赖 `com.wcow.platform.app..`。
-4. `ErrorCode` 枚举名称集合等于 `contracts/common/error.schema.json` 的 `code` 枚举。
-5. `ToolCatalogGen.SERVICE_TOOLS` 与 `contracts/mcp/tools` 按 service 分组结果一致。
+1. `com.wcow.platform.common..` 不依赖 `com.wcow.platform.feature..` 与 `com.wcow.platform.gateway..`。
+2. `com.wcow.platform.config..` 不依赖 `com.wcow.platform.feature..` 与 `com.wcow.platform.gateway..`。
+3. `com.wcow.platform.feature.auth..` 只允许依赖 `com.wcow.platform.feature.user.api..` 一个 feature api 包，不得依赖其他 feature 包。
+4. `com.wcow.platform.feature.team..` 只允许依赖 `com.wcow.platform.feature.project.api..`。
+5. `com.wcow.platform.feature.project..` 只允许依赖 `com.wcow.platform.feature.team.api..`。
+6. `com.wcow.platform.feature.user..`、`com.wcow.platform.feature.health..` 不依赖任何其他 feature 包。
+7. `com.wcow.platform.gateway..` 不依赖 `com.wcow.platform.feature..`、`com.wcow.platform.config..`；`web..`、`logging..` 不依赖 `feature..`、`gateway..`、`config..`。
+8. `feature/*/api` 内接口均存在生产实现类。
+9. `ErrorCode` 枚举名称集合等于 `contracts/common/error.schema.json` 的 `code` 枚举。
+10. `ToolCatalogGen.SERVICE_TOOLS` 与 `contracts/mcp/tools` 按 service 分组结果一致。
 
 ## 7. 编码约束
 
