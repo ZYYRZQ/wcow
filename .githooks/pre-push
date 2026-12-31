@@ -1,5 +1,10 @@
 #!/bin/sh
-# pre-push 钩子：推送后后台启动 CI 监测，跟踪本次推送提交的 GitHub Actions 结果。
+# pre-push 钩子：阻止非用户手动推送，推送后后台启动 CI 监测跟踪本次提交的 GitHub Actions 结果。
+# 推送保护：仅允许用户手动推送，需显式设置 WCOW_MANUAL_PUSH=1 才放行
+if [ "${WCOW_MANUAL_PUSH:-}" != "1" ]; then
+  echo "已阻止推送：仅允许用户手动执行推送，请设置 WCOW_MANUAL_PUSH=1 后再执行 git push" >&2
+  exit 1
+fi
 # 监测由 wcow-tools ci-watch 完成，不阻塞 push 返回。
 while read -r local_ref local_sha remote_ref remote_sha; do
   # 删除分支时 local_sha 为全 0，跳过

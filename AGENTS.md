@@ -43,7 +43,7 @@
 - 契约：四组契约、错误与事件结构、MCP 协议版本 `2025-11-25` 与生成文件，详见 [docs/contract-spec.md](docs/contract-spec.md)。
 - 测试与验收：TDD 顺序、定向测试、测试卫生门禁、真实环境验收，详见 [docs/plan-development-spec.md](docs/plan-development-spec.md)、[docs/test-maintenance-spec.md](docs/test-maintenance-spec.md)、[docs/acceptance-spec.md](docs/acceptance-spec.md)。
 - 日志与文档：统一 JSON 日志与追踪、模块文档与注释要求，详见 [docs/logging-spec.md](docs/logging-spec.md)、[docs/documentation-spec.md](docs/documentation-spec.md)。
-- Git 推送：禁止向远程仓库推送代码，只允许本地暂存与提交，推送由用户手动执行。
+- Git 推送：任何情况下禁止执行 `git push` 或任何远程推送操作，只允许本地 `git add` 与 `git commit`，推送一律由用户手动执行；`.githooks/pre-push` 已加保护，仅 `WCOW_MANUAL_PUSH=1` 时放行。
 
 ## 4. 配置与运行
 
