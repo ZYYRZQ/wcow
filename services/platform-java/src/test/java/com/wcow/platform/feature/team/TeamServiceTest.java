@@ -126,6 +126,45 @@ class TeamServiceTest {
     Mockito.verify(redisUtil).expire("wcow:team:members:1:2", Duration.ofSeconds(600));
   }
 
+  /** T1：版本号 key 已存在时 INCR 推进版本号且不额外写入。 */
+  @Test
+  void invalidateMemberCacheAdvancesExistingVersion() {
+    Mockito.when(redisUtil.increment("wcow:team:1")).thenReturn(2L);
+    teamService.invalidateMemberCache(1L);
+    Mockito.verify(redisUtil).increment("wcow:team:1");
+    Mockito.verify(redisUtil, Mockito.never()).set(Mockito.anyString(), Mockito.anyString());
+  }
+
+  /** T2：版本号 key 缺失时 INCR 得 1，需写入 2 保证旧缓存失效。 */
+  @Test
+  void invalidateMemberCacheSetsTwoWhenVersionMissing() {
+    Mockito.when(redisUtil.increment("wcow:team:1")).thenReturn(1L);
+    teamService.invalidateMemberCache(1L);
+    Mockito.verify(redisUtil).increment("wcow:team:1");
+    Mockito.verify(redisUtil).set("wcow:team:1", "2");
+  }
+
+  /** T6：推进版本号后旧版本成员集合缓存不再命中，isMember 回查数据库返回 true。 */
+  @Test
+  void invalidateMemberCacheRebuildsMemberSetAndIsMemberReturnsTrue() {
+    Mockito.when(redisUtil.increment("wcow:team:1")).thenReturn(2L);
+    teamService.invalidateMemberCache(1L);
+    Mockito.verify(redisUtil).increment("wcow:team:1");
+
+    TeamMemberEntity membership = new TeamMemberEntity();
+    membership.setTeamId(1L);
+    membership.setUserId(2L);
+    Mockito.when(redisUtil.get("wcow:team:1")).thenReturn("2");
+    Mockito.when(redisUtil.hasKey("wcow:team:members:1:2")).thenReturn(false);
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    Mockito.when(teamMemberMapper.selectList(Mockito.any())).thenReturn(List.of(membership));
+    Assertions.assertTrue(teamService.isMember(1L, 2L));
+    Mockito.verify(redisUtil, Mockito.never()).hasKey("wcow:team:members:1:1");
+    Mockito.verify(redisUtil)
+        .sAdd(Mockito.eq("wcow:team:members:1:2"), Mockito.any(String[].class));
+    Mockito.verify(redisUtil).expire("wcow:team:members:1:2", Duration.ofSeconds(600));
+  }
+
   /** U12：isMember 命中成员集合缓存时直接经 sIsMember 判定。 */
   @Test
   void isMemberReturnsTrueWhenCacheHit() {

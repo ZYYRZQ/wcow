@@ -229,9 +229,10 @@ class InviteServiceTest {
         Assertions.assertThrows(PlatformException.class, () -> inviteService.join(3L, "ABCDEFGH"));
     Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
     Assertions.assertEquals("邀请码不存在或已过期", exception.getMessage());
+    Mockito.verify(teamService, Mockito.never()).invalidateMemberCache(Mockito.anyLong());
   }
 
-  /** T9/T10：匹配邮箱用户加入成功，删除邀请码与防重复记录，随后可再次邀请。 */
+  /** T9/T10：匹配邮箱用户加入成功，推进版本号并删除邀请码与防重复记录，随后可再次邀请。 */
   @Test
   void joinSuccessDeletesInviteAndDedupeRecords() {
     Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn(inviteValue(1L, "b@b.com"));
@@ -250,6 +251,12 @@ class InviteServiceTest {
     Mockito.verify(redisUtil).delete("wcow:invite:ABCDEFGH");
     Mockito.verify(redisUtil).delete("wcow:team:invite:1:" + DigestUtil.sha256Hex("b@b.com"));
     Mockito.verify(teamMemberMapper).insert(Mockito.any(TeamMemberEntity.class));
+    Mockito.verify(teamService, Mockito.times(1)).invalidateMemberCache(1L);
+    org.mockito.InOrder inOrder = Mockito.inOrder(teamMemberMapper, teamService, redisUtil);
+    inOrder.verify(teamMemberMapper).insert(Mockito.any(TeamMemberEntity.class));
+    inOrder.verify(teamService).invalidateMemberCache(1L);
+    inOrder.verify(redisUtil).delete("wcow:invite:ABCDEFGH");
+    inOrder.verify(redisUtil).delete("wcow:team:invite:1:" + DigestUtil.sha256Hex("b@b.com"));
 
     Mockito.when(teamService.isCreator(1L, 1L)).thenReturn(true);
     Mockito.when(userService.findIdByEmail("b@b.com")).thenReturn(2L);
@@ -273,6 +280,7 @@ class InviteServiceTest {
         Assertions.assertThrows(PlatformException.class, () -> inviteService.join(1L, "ABCDEFGH"));
     Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
     Assertions.assertEquals("创建者无需加入团队", exception.getMessage());
+    Mockito.verify(teamService, Mockito.never()).invalidateMemberCache(Mockito.anyLong());
   }
 
   /** 已是成员重复加入返回 409。 */
@@ -286,5 +294,6 @@ class InviteServiceTest {
         Assertions.assertThrows(PlatformException.class, () -> inviteService.join(2L, "ABCDEFGH"));
     Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
     Assertions.assertEquals("已是团队成员", exception.getMessage());
+    Mockito.verify(teamService, Mockito.never()).invalidateMemberCache(Mockito.anyLong());
   }
 }

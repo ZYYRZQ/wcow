@@ -29,7 +29,7 @@ import org.springframework.util.StringUtils;
  * 团队邀请码服务。
  *
  * <p>邀请改为向被邀请人邮箱投递邀请邮件：8 位邀请码（字符集去除 I、O、0、1）只存 Redis 24 小时， 值绑定团队 id 与邮箱 SHA-256 摘要；同一团队 24
- * 小时内不重复邀请同一邮箱，加入成功删除邀请码与防重复记录。
+ * 小时内不重复邀请同一邮箱，加入成功推进团队版本号使成员集合缓存立即失效，再删除邀请码与防重复记录。
  */
 @Service
 public class InviteService {
@@ -175,7 +175,7 @@ public class InviteService {
   }
 
   /**
-   * 使用邀请码加入团队。
+   * 使用邀请码加入团队，写入成员后推进团队版本号使成员集合缓存立即失效，再删除邀请码与防重复记录。
    *
    * @param userId 当前用户 id
    * @param code 邀请码
@@ -231,6 +231,7 @@ public class InviteService {
       // 并发重复加入触发联合主键冲突统一映射为 409
       throw new PlatformException(ErrorCode.CONFLICT, "已是团队成员");
     }
+    teamService.invalidateMemberCache(teamId);
     redisUtil.delete(key);
     redisUtil.delete(dedupeKey(teamId, emailHash));
     return new TeamMembershipDto(String.valueOf(teamId), String.valueOf(userId));

@@ -28,7 +28,7 @@ import org.springframework.util.StringUtils;
  *
  * <p>负责团队 CRUD、双角色判定（isCreator / isMember）与成员移除。成员关系使用 Redis 版本号缓存： 版本号 key 为 {@code
  * wcow:team:{teamId}}（缺省按 1），成员集合 key 为 {@code wcow:team:members:{teamId}:{version}}（TTL 10
- * 分钟）；成员移除后 INCR 版本号使旧缓存自然失效。
+ * 分钟）；成员加入成功后与成员移除后均 INCR 版本号使旧缓存自然失效。
  */
 @Service
 public class TeamService implements ITeamService {
@@ -274,6 +274,17 @@ public class TeamService implements ITeamService {
     if (deleted == 0) {
       throw new PlatformException(ErrorCode.NOT_FOUND, "成员不存在");
     }
+    invalidateMemberCache(teamId);
+  }
+
+  /**
+   * 推进团队版本号使成员集合缓存立即失效，成员加入成功与成员移除共用。
+   *
+   * <p>版本号 key 缺失时 INCR 得到 1 与缺省版本相同，需置为 2 才能保证旧缓存失效。
+   *
+   * @param teamId 团队 id
+   */
+  public void invalidateMemberCache(long teamId) {
     String key = versionKey(teamId);
     long next = redisUtil.increment(key);
     // 版本号缺失时 INCR 得到 1 与缺省版本相同，需推进到 2 才能保证旧缓存失效
