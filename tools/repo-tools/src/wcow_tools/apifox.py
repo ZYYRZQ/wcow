@@ -439,12 +439,12 @@ def _list_http_apis(config: ApifoxConfig) -> list[dict[str, Any]]:
     return items
 
 
-def _endpoint_payload(item: dict[str, Any], script: str) -> dict[str, Any]:
-    """构造更新接口定义的请求体，并写入指定后置脚本。
+def _endpoint_payload(item: dict[str, Any], script: str | None) -> dict[str, Any]:
+    """构造更新接口定义的请求体，并按需写入指定后置脚本。
 
     参数：
         item: Apifox 远端接口定义对象。
-        script: 后置脚本内容。
+        script: 后置脚本内容；为 ``None`` 时保留远端原有后置脚本。
     返回：
         更新接口定义的请求体。
     """
@@ -460,18 +460,83 @@ def _endpoint_payload(item: dict[str, Any], script: str) -> dict[str, Any]:
         or {"path": [], "query": [], "header": [], "cookie": []},
         "responses": item.get("responses") or [],
         "preProcessors": item.get("preProcessors") or [],
-        "postProcessors": [_script_item(script, "postresponse")],
+        "postProcessors": (
+            [_script_item(script, "postresponse")]
+            if script is not None
+            else item.get("postProcessors") or []
+        ),
     }
     if item.get("requestBody"):
         payload["requestBody"] = item["requestBody"]
     return payload
 
 
-def configure_endpoint_scripts(config: ApifoxConfig) -> int:
+def _with_content_type_header(
+    item: dict[str, Any], content_type: str
+) -> tuple[dict[str, Any], bool]:
+    """为非 JSON 请求体补充显式 Content-Type 请求头并同步媒体类型。
+
+    Apifox 发送请求时按 Body 类型自动生成 Content-Type，非 application/json 的媒体类型
+    必须通过显式请求头覆盖，否则会被发送为 application/json 导致服务端返回 415。
+
+    参数：
+        item: Apifox 远端接口定义对象。
+        content_type: 契约声明的请求体媒体类型。
+    返回：
+        处理后的接口定义对象与是否发生变更的标记。
+    """
+    if not content_type or content_type == "application/json":
+        return item, False
+    updated = dict(item)
+    changed = False
+    parameters = updated.get("parameters")
+    if not isinstance(parameters, dict):
+        parameters = {"path": [], "query": [], "header": [], "cookie": []}
+    headers = parameters.get("header")
+    if not isinstance(headers, list):
+        headers = []
+    existing = next(
+        (
+            header
+            for header in headers
+            if isinstance(header, dict) and str(header.get("name", "")).lower() == "content-type"
+        ),
+        None,
+    )
+    if (
+        existing is None
+        or str(existing.get("example", "")) != content_type
+        or not existing.get("enable", True)
+    ):
+        header_item = _parse_header(f"Content-Type: {content_type}")
+        if existing is not None:
+            headers = [header_item if header is existing else header for header in headers]
+        else:
+            headers = [header_item, *headers]
+        new_parameters = dict(parameters)
+        new_parameters["header"] = headers
+        updated["parameters"] = new_parameters
+        changed = True
+    request_body = updated.get("requestBody")
+    if isinstance(request_body, dict) and request_body.get("mediaType") != content_type:
+        new_body = dict(request_body)
+        new_body["mediaType"] = content_type
+        updated["requestBody"] = new_body
+        changed = True
+    return updated, changed
+
+
+def configure_endpoint_scripts(
+    config: ApifoxConfig,
+    content_types: dict[tuple[str, str], str] | None = None,
+) -> int:
     """为登录/刷新接口写入令牌提取脚本，为受保护接口写入自动刷新脚本。
+
+    同时按契约声明的请求体媒体类型为接口补充显式 Content-Type 请求头。
 
     参数：
         config: Apifox 访问配置。
+        content_types: ``(method, path) -> 请求体媒体类型`` 映射。
     返回：
         成功更新的接口数量。
     """
@@ -492,13 +557,17 @@ def configure_endpoint_scripts(config: ApifoxConfig) -> int:
                 for header in headers
             ):
                 script = TOKEN_REFRESH_SCRIPT
-        if script is None or item.get("id") is None:
+        content_type = (content_types or {}).get((method.upper(), path), "")
+        updated_item, header_changed = _with_content_type_header(item, content_type)
+        if script is None and not header_changed:
+            continue
+        if item.get("id") is None:
             continue
         _request(
             config,
             "PUT",
             f"/api/v1/projects/{config.project_id}/http-apis/{item['id']}",
-            _endpoint_payload(item, script),
+            _endpoint_payload(updated_item, script),
         )
         configured += 1
     return configured
@@ -552,7 +621,8 @@ def sync_openapi(
     )
     data = result.get("data")
     imported = data if isinstance(data, dict) else {}
-    imported["postScriptsConfigured"] = configure_endpoint_scripts(config)
+    content_types = _load_local_content_types(path)
+    imported["postScriptsConfigured"] = configure_endpoint_scripts(config, content_types)
     return imported
 
 
@@ -618,15 +688,15 @@ def export_openapi(config: ApifoxConfig) -> dict[str, Any]:
     raise ApifoxError("Apifox 导出 OpenAPI 连续 3 次失败") from last_error
 
 
-def _load_local_endpoints(path: Path) -> dict[tuple[str, str], str]:
-    """读取本地 OpenAPI 文件并提取 ``(method, path) -> summary`` 映射。
+def _load_document(path: Path) -> dict[str, Any]:
+    """读取并校验本地 OpenAPI 文件。
 
     参数：
         path: OpenAPI 文件路径。
     返回：
-        接口映射字典。
+        OpenAPI 文档字典。
     异常：
-        ApifoxError: 文件不存在、YAML 非法或 paths 为空时抛出。
+        ApifoxError: 文件不存在、YAML 非法或结构异常时抛出。
     """
     if not path.is_file():
         raise ApifoxError(f"OpenAPI 文件不存在: {path}")
@@ -636,15 +706,103 @@ def _load_local_endpoints(path: Path) -> dict[tuple[str, str], str]:
         raise ApifoxError(f"OpenAPI 文件不是合法 YAML: {path} -> {error}") from error
     if not isinstance(document, dict):
         raise ApifoxError(f"OpenAPI 文件结构异常: {path}")
-    endpoints = _extract_endpoints(document)
+    return document
+
+
+def _load_local_endpoints(path: Path) -> dict[tuple[str, str], tuple[str, str, str]]:
+    """读取本地 OpenAPI 文件并提取 ``(method, path) -> 接口签名`` 映射。
+
+    参数：
+        path: OpenAPI 文件路径。
+    返回：
+        接口签名映射字典。
+    异常：
+        ApifoxError: 文件不存在、YAML 非法或 paths 为空时抛出。
+    """
+    endpoints = _extract_endpoints(_load_document(path))
     if not endpoints:
         raise ApifoxError(f"OpenAPI 文件 paths 为空: {path}")
     return endpoints
 
 
-def _extract_endpoints(document: dict[str, Any]) -> dict[tuple[str, str], str]:
-    """从 OpenAPI 文档中提取 ``(method, path) -> summary`` 映射。"""
-    endpoints: dict[tuple[str, str], str] = {}
+def _load_local_content_types(path: Path) -> dict[tuple[str, str], str]:
+    """读取本地 OpenAPI 文件并提取 ``(method, path) -> 请求体媒体类型`` 映射。
+
+    参数：
+        path: OpenAPI 文件路径。
+    返回：
+        请求体媒体类型映射；无请求体的接口值为空串。
+    """
+    document = _load_document(path)
+    content_types: dict[tuple[str, str], str] = {}
+    paths = document.get("paths")
+    if not isinstance(paths, dict):
+        return content_types
+    for path_key, item in paths.items():
+        if not isinstance(item, dict):
+            continue
+        for method, operation in item.items():
+            if str(method).lower() not in HTTP_METHODS or not isinstance(operation, dict):
+                continue
+            content_types[(str(method).upper(), str(path_key))] = _request_content_type(operation)
+    return content_types
+
+
+def _request_content_type(operation: dict[str, Any]) -> str:
+    """提取操作请求体的媒体类型，无请求体时返回空串。"""
+    request_body = operation.get("requestBody")
+    if not isinstance(request_body, dict):
+        return ""
+    content = request_body.get("content")
+    if not isinstance(content, dict) or not content:
+        return ""
+    return sorted(str(key) for key in content)[0]
+
+
+def _explicit_content_type(operation: dict[str, Any]) -> str:
+    """提取操作显式声明的 Content-Type 请求头示例值，未声明时返回空串。"""
+    parameters = operation.get("parameters")
+    if not isinstance(parameters, list):
+        return ""
+    for parameter in parameters:
+        if not isinstance(parameter, dict):
+            continue
+        if str(parameter.get("in", "")).lower() != "header":
+            continue
+        if str(parameter.get("name", "")).lower() != "content-type":
+            continue
+        example = parameter.get("example")
+        if example:
+            return str(example)
+        schema = parameter.get("schema")
+        if isinstance(schema, dict):
+            for key in ("default", "const"):
+                if schema.get(key):
+                    return str(schema[key])
+            enum = schema.get("enum")
+            if isinstance(enum, list) and enum:
+                return str(enum[0])
+        return ""
+    return ""
+
+
+def _endpoint_signature(operation: dict[str, Any]) -> tuple[str, str, str]:
+    """提取接口签名，用于对比契约与远端的名称、请求体媒体类型与显式 Content-Type。"""
+    summary = operation.get("summary") or ""
+    content_type = _request_content_type(operation)
+    explicit = _explicit_content_type(operation)
+    if not explicit and content_type and content_type != "application/json":
+        explicit = content_type
+    return (
+        summary if isinstance(summary, str) else str(summary),
+        content_type,
+        explicit,
+    )
+
+
+def _extract_endpoints(document: dict[str, Any]) -> dict[tuple[str, str], tuple[str, str, str]]:
+    """从 OpenAPI 文档中提取 ``(method, path) -> 接口签名`` 映射。"""
+    endpoints: dict[tuple[str, str], tuple[str, str, str]] = {}
     paths = document.get("paths")
     if not isinstance(paths, dict):
         return endpoints
@@ -654,10 +812,7 @@ def _extract_endpoints(document: dict[str, Any]) -> dict[tuple[str, str], str]:
         for method, operation in item.items():
             if str(method).lower() not in HTTP_METHODS or not isinstance(operation, dict):
                 continue
-            summary = operation.get("summary") or ""
-            endpoints[(str(method).upper(), str(path))] = (
-                summary if isinstance(summary, str) else str(summary)
-            )
+            endpoints[(str(method).upper(), str(path))] = _endpoint_signature(operation)
     return endpoints
 
 

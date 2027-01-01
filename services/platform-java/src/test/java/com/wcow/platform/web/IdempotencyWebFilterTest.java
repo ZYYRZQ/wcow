@@ -1,6 +1,9 @@
 package com.wcow.platform.web;
 
+import com.wcow.platform.common.serialization.JsonSerializer;
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.team.dto.TeamDto;
+import com.wcow.platform.support.LogCapture;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -12,8 +15,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -33,41 +34,40 @@ class IdempotencyWebFilterTest {
   /** 用于构造过滤器与解析响应体的 ObjectMapper。 */
   private final JsonMapper mapper = JsonMapper.builder().build();
 
+  /** 被测过滤器使用的 JSON 序列化器。 */
+  private final JsonSerializer jsonSerializer = JsonSerializer.create(mapper);
+
   /**
    * 构建模拟 Redis 存储与过滤器测试客户端。
    *
    * @param controller 测试控制器
-   * @param valueOperations Redis 字符串操作 mock
+   * @param redisUtil Redis 工具 mock
    * @return WebTestClient 实例
    */
-  @SuppressWarnings("unchecked")
-  private WebTestClient client(Object controller, ValueOperations<String, String> valueOperations) {
-    StringRedisTemplate redisTemplate = Mockito.mock(StringRedisTemplate.class);
-    Mockito.when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+  private WebTestClient client(Object controller, RedisUtil redisUtil) {
     return WebTestClient.bindToController(controller)
-        .webFilter(new IdempotencyWebFilter(redisTemplate, mapper))
+        .webFilter(new IdempotencyWebFilter(redisUtil, jsonSerializer))
         .build();
   }
 
   /**
-   * 配置 ValueOperations mock 使用内存 Map 模拟 Redis 读写。
+   * 配置 RedisUtil mock 使用内存 Map 模拟 Redis 读写。
    *
    * @param store 内存存储
-   * @return ValueOperations mock
+   * @return RedisUtil mock
    */
-  @SuppressWarnings("unchecked")
-  private ValueOperations<String, String> mockValueOperations(Map<String, String> store) {
-    ValueOperations<String, String> valueOperations = Mockito.mock(ValueOperations.class);
-    Mockito.when(valueOperations.get(Mockito.anyString()))
+  private RedisUtil mockRedisUtil(Map<String, String> store) {
+    RedisUtil redisUtil = Mockito.mock(RedisUtil.class);
+    Mockito.when(redisUtil.get(Mockito.anyString()))
         .thenAnswer(invocation -> store.get(invocation.getArgument(0)));
     Mockito.doAnswer(
             invocation -> {
               store.put(invocation.getArgument(0), invocation.getArgument(1));
               return null;
             })
-        .when(valueOperations)
+        .when(redisUtil)
         .set(Mockito.anyString(), Mockito.anyString(), Mockito.any(Duration.class));
-    return valueOperations;
+    return redisUtil;
   }
 
   /**
@@ -86,9 +86,9 @@ class IdempotencyWebFilterTest {
   @Test
   void duplicatePostReplaysFirstResponse() {
     Map<String, String> store = new ConcurrentHashMap<>();
-    ValueOperations<String, String> valueOperations = mockValueOperations(store);
+    RedisUtil redisUtil = mockRedisUtil(store);
     TestController controller = new TestController();
-    WebTestClient client = client(controller, valueOperations);
+    WebTestClient client = client(controller, redisUtil);
     client
         .post()
         .uri("/teams")
@@ -129,9 +129,9 @@ class IdempotencyWebFilterTest {
   @Test
   void sameKeyDifferentBodyReturnsConflict() {
     Map<String, String> store = new ConcurrentHashMap<>();
-    ValueOperations<String, String> valueOperations = mockValueOperations(store);
+    RedisUtil redisUtil = mockRedisUtil(store);
     TestController controller = new TestController();
-    WebTestClient client = client(controller, valueOperations);
+    WebTestClient client = client(controller, redisUtil);
     client
         .post()
         .uri("/teams")
@@ -162,9 +162,9 @@ class IdempotencyWebFilterTest {
   @Test
   void firstRequestCachesRequestBodyHash() throws Exception {
     Map<String, String> store = new ConcurrentHashMap<>();
-    ValueOperations<String, String> valueOperations = mockValueOperations(store);
+    RedisUtil redisUtil = mockRedisUtil(store);
     TestController controller = new TestController();
-    WebTestClient client = client(controller, valueOperations);
+    WebTestClient client = client(controller, redisUtil);
     client
         .post()
         .uri("/teams")
@@ -187,9 +187,9 @@ class IdempotencyWebFilterTest {
   @Test
   void invalidIdempotencyKeyReturnsBadRequest() {
     Map<String, String> store = new ConcurrentHashMap<>();
-    ValueOperations<String, String> valueOperations = mockValueOperations(store);
+    RedisUtil redisUtil = mockRedisUtil(store);
     TestController controller = new TestController();
-    WebTestClient client = client(controller, valueOperations);
+    WebTestClient client = client(controller, redisUtil);
     client
         .post()
         .uri("/teams")
@@ -204,7 +204,7 @@ class IdempotencyWebFilterTest {
         .expectBody()
         .jsonPath("$.message")
         .isEqualTo("Idempotency-Key 非法");
-    Mockito.verifyNoInteractions(valueOperations);
+    Mockito.verifyNoInteractions(redisUtil);
     Assertions.assertEquals(0, controller.counter.get());
   }
 
@@ -212,9 +212,9 @@ class IdempotencyWebFilterTest {
   @Test
   void duplicatePostReplaysEmptyBodyResponse() {
     Map<String, String> store = new ConcurrentHashMap<>();
-    ValueOperations<String, String> valueOperations = mockValueOperations(store);
+    RedisUtil redisUtil = mockRedisUtil(store);
     EmptyBodyController controller = new EmptyBodyController();
-    WebTestClient client = client(controller, valueOperations);
+    WebTestClient client = client(controller, redisUtil);
     client
         .post()
         .uri("/empty-teams")
@@ -246,6 +246,40 @@ class IdempotencyWebFilterTest {
         .expectBody()
         .isEmpty();
     Assertions.assertEquals(1, controller.counter.get());
+  }
+
+  /** U18：读取 Redis 抛出运行时异常时返回 500 并记录 ERROR 日志。 */
+  @Test
+  void redisReadFailureReturnsInternalAndLogsError() throws Exception {
+    RedisUtil redisUtil = Mockito.mock(RedisUtil.class);
+    Mockito.when(redisUtil.get(Mockito.anyString())).thenThrow(new RuntimeException("redis down"));
+    TestController controller = new TestController();
+    WebTestClient client = client(controller, redisUtil);
+    try (LogCapture capture = new LogCapture()) {
+      client
+          .post()
+          .uri("/teams")
+          .header("Idempotency-Key", "key-error")
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue("{\"name\":\"team\"}")
+          .exchange()
+          .expectStatus()
+          .isEqualTo(500)
+          .expectHeader()
+          .contentType(MediaType.APPLICATION_JSON)
+          .expectBody()
+          .jsonPath("$.message")
+          .isEqualTo("服务内部错误");
+      boolean hasError = false;
+      for (String line : capture.lines()) {
+        Map<?, ?> parsed = mapper.readValue(line.strip(), Map.class);
+        if ("ERROR".equals(parsed.get("level")) && "读取幂等缓存失败".equals(parsed.get("message"))) {
+          hasError = true;
+        }
+      }
+      Assertions.assertTrue(hasError);
+      Assertions.assertEquals(0, controller.counter.get());
+    }
   }
 
   /** 测试控制器，记录被调用次数并返回固定团队创建响应。 */

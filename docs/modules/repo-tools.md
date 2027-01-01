@@ -43,7 +43,7 @@ tools/repo-tools/
 - `test-hygiene` → `hygiene.scan`：扫描 Java/Python/Go/Rust/TS 测试文件，输出 `Violation(rule, file, symbol)` 并按文件与符号排序。
 - `smoke-compose` → `smoke.run`：经 `platform-app:8080` 对 mcp-code/mcp-intel/mcp-sandbox 完成 `initialize` 握手并校验工具数量（6/3/2），调用 mcp-code 的 `read_file` 校验 `isError=true` 且错误体 `code=NOT_IMPLEMENTED`，校验 `platform-app` 健康检查 200 与 Web 首页 6 个 `data-event-type` 节点。
 - `ci-watch` → `ci_watch.watch`：读取 `infra/compose/.env-dev` 的 `WCOW_GH_*` 配置与 `infra/secrets/github-app.pem`，签发 RS256 JWT 换取 installation token（仅内存缓存），按 sha 轮询运行结果，拉取 job、annotations 与失败日志写入 `temp/ci/<run_id>/`（`summary.json`、`summary.md`、失败 job 日志）。
-- `apifox sync/add/check` → `apifox.sync_openapi` / `add_endpoint` / `check_sync`：读取 `infra/secrets/apifox.json` 或命令行参数中的 token 与 project-id；`sync_openapi` 导入 OpenAPI 后调用 `configure_endpoint_scripts` 为登录/刷新接口写入令牌提取后置脚本、为携带 `Authorization` 请求头的受保护接口写入 401 自动刷新后置脚本，再由 CLI 调用 `check_sync` 输出剩余差异，`add_endpoint` 新增单个接口（支持请求头、请求体、前后置脚本），`check_sync` 通过 `export_openapi` 导出远端文档并与本地契约按 `(method, path)` 对比，输出 `missing`、`extra`、`changed`。
+- `apifox sync/add/check` → `apifox.sync_openapi` / `add_endpoint` / `check_sync`：读取 `infra/secrets/apifox.json` 或命令行参数中的 token 与 project-id；`sync_openapi` 导入 OpenAPI 后调用 `configure_endpoint_scripts` 为登录/刷新接口写入令牌提取后置脚本、为携带 `Authorization` 请求头的受保护接口写入 401 自动刷新后置脚本，并为非 `application/json` 请求体补充显式 `Content-Type` 请求头与 `mediaType`，再由 CLI 调用 `check_sync` 输出剩余差异，`add_endpoint` 新增单个接口（支持请求头、请求体、前后置脚本），`check_sync` 通过 `export_openapi` 导出远端文档并与本地契约按 `(method, path)` 对比 `summary`、请求体媒体类型与显式 `Content-Type` 请求头，输出 `missing`、`extra`、`changed`。
 
 ## 4. 配置项与环境变量
 

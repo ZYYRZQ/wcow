@@ -1,6 +1,7 @@
 package com.wcow.platform.feature.auth;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.project.ProjectController;
 import com.wcow.platform.feature.project.ProjectService;
 import com.wcow.platform.feature.project.api.IProjectService;
@@ -31,11 +32,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import org.springframework.data.redis.core.Cursor;
-import org.springframework.data.redis.core.ScanOptions;
-import org.springframework.data.redis.core.SetOperations;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -71,43 +67,35 @@ class AuthFlowIntegrationTest {
    *
    * @return 测试夹具
    */
-  @SuppressWarnings({"unchecked", "rawtypes"})
   private Fixture createFixture() {
     JwtProperties properties = new JwtProperties();
     properties.getAccess().setSecret(ACCESS_SECRET);
     properties.getAccess().setTtl(3600);
     properties.getRefresh().setSecret(REFRESH_SECRET);
     properties.getRefresh().setTtl(604800);
-    JwtUtil jwtUtil = new JwtUtil(properties, mapper);
+    JwtUtil jwtUtil = new JwtUtil(properties);
 
     // 内存 Redis：字符串存储与集合存储，覆盖会话版本、邀请码与团队成员缓存
     Map<String, String> redisStore = new ConcurrentHashMap<>();
     Map<String, Set<String>> redisSets = new ConcurrentHashMap<>();
-    StringRedisTemplate redisTemplate = Mockito.mock(StringRedisTemplate.class);
-    ValueOperations<String, String> valueOperations = Mockito.mock(ValueOperations.class);
-    SetOperations<String, String> setOperations = Mockito.mock(SetOperations.class);
-    Cursor<String> emptyCursor = Mockito.mock(Cursor.class);
-    Mockito.when(emptyCursor.hasNext()).thenReturn(false);
-    Mockito.when(redisTemplate.scan(Mockito.any(ScanOptions.class))).thenReturn(emptyCursor);
-    Mockito.when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-    Mockito.when(redisTemplate.opsForSet()).thenReturn(setOperations);
-    Mockito.when(valueOperations.get(Mockito.anyString()))
+    RedisUtil redisUtil = Mockito.mock(RedisUtil.class);
+    Mockito.when(redisUtil.get(Mockito.anyString()))
         .thenAnswer(invocation -> redisStore.get(invocation.getArgument(0)));
     Mockito.doAnswer(
             invocation -> {
               redisStore.put(invocation.getArgument(0), invocation.getArgument(1));
               return null;
             })
-        .when(valueOperations)
+        .when(redisUtil)
         .set(Mockito.anyString(), Mockito.anyString(), Mockito.any(Duration.class));
     Mockito.when(
-            valueOperations.setIfAbsent(
+            redisUtil.setIfAbsent(
                 Mockito.anyString(), Mockito.anyString(), Mockito.any(Duration.class)))
         .thenAnswer(
             invocation ->
                 redisStore.putIfAbsent(invocation.getArgument(0), invocation.getArgument(1))
                     == null);
-    Mockito.when(valueOperations.increment(Mockito.anyString()))
+    Mockito.when(redisUtil.increment(Mockito.anyString()))
         .thenAnswer(
             invocation -> {
               String key = invocation.getArgument(0);
@@ -115,39 +103,31 @@ class AuthFlowIntegrationTest {
               redisStore.put(key, Long.toString(next));
               return next;
             });
-    Mockito.when(redisTemplate.hasKey(Mockito.anyString()))
+    Mockito.when(redisUtil.hasKey(Mockito.anyString()))
         .thenAnswer(
             invocation ->
                 redisStore.containsKey(invocation.getArgument(0))
                     || redisSets.containsKey(invocation.getArgument(0)));
-    Mockito.doAnswer(
+    Mockito.when(redisUtil.sAdd(Mockito.anyString(), Mockito.any(String[].class)))
+        .thenAnswer(
             invocation -> {
+              Object[] raw = invocation.getRawArguments();
+              String key = (String) raw[0];
+              String[] values = (String[]) raw[1];
               Set<String> set =
-                  redisSets.computeIfAbsent(
-                      invocation.getArgument(0), key -> ConcurrentHashMap.newKeySet());
-              int added = 0;
-              for (Object arg : invocation.getArguments()) {
-                if (arg instanceof String[] array) {
-                  set.addAll(Arrays.asList(array));
-                  added += array.length;
-                } else if (arg instanceof String text) {
-                  set.add(text);
-                  added++;
-                }
-              }
-              return (long) added;
-            })
-        .when(setOperations)
-        .add(Mockito.anyString(), Mockito.any(String[].class));
-    Mockito.when(setOperations.isMember(Mockito.anyString(), Mockito.anyString()))
+                  redisSets.computeIfAbsent(key, ignored -> ConcurrentHashMap.newKeySet());
+              set.addAll(Arrays.asList(values));
+              return (long) values.length;
+            });
+    Mockito.when(redisUtil.sIsMember(Mockito.anyString(), Mockito.anyString()))
         .thenAnswer(
             invocation -> {
               Set<String> set = redisSets.getOrDefault(invocation.getArgument(0), Set.of());
               return set.contains(invocation.<String>getArgument(1));
             });
-    Mockito.when(redisTemplate.expire(Mockito.anyString(), Mockito.any(Duration.class)))
+    Mockito.when(redisUtil.expire(Mockito.anyString(), Mockito.any(Duration.class)))
         .thenReturn(true);
-    Mockito.when(redisTemplate.delete(Mockito.anyString()))
+    Mockito.when(redisUtil.delete(Mockito.anyString()))
         .thenAnswer(
             invocation -> {
               String key = invocation.getArgument(0);
@@ -155,6 +135,7 @@ class AuthFlowIntegrationTest {
               redisSets.remove(key);
               return removed;
             });
+    Mockito.when(redisUtil.scan(Mockito.anyString())).thenReturn(Set.of());
 
     // 内存用户表：按邮箱存储，注册时递增分配 id
     UserMapper userMapper = Mockito.mock(UserMapper.class);
@@ -234,11 +215,11 @@ class AuthFlowIntegrationTest {
         .thenReturn(new ProjectDto("1", "proj", "1", null, "2026-12-31T00:00:00Z"));
 
     UserService userService = new UserService(userMapper);
-    SessionService sessionService = new SessionService(jwtUtil, properties, redisTemplate);
+    SessionService sessionService = new SessionService(jwtUtil, properties, redisUtil);
     TeamService teamService =
-        new TeamService(teamMapper, teamMemberMapper, projectCleanupService, redisTemplate);
+        new TeamService(teamMapper, teamMemberMapper, projectCleanupService, redisUtil);
     InviteService inviteService =
-        new InviteService(teamService, teamMapper, teamMemberMapper, redisTemplate);
+        new InviteService(teamService, teamMapper, teamMemberMapper, redisUtil);
     AuthWebFilter authWebFilter = new AuthWebFilter(sessionService, jwtUtil, properties, mapper);
     WebTestClient client =
         WebTestClient.bindToController(

@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.project.api.IProjectService;
 import com.wcow.platform.feature.team.dto.TeamDto;
 import com.wcow.platform.feature.team.dto.TeamUpdateDto;
@@ -13,6 +14,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -20,11 +22,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
-import org.springframework.data.redis.core.Cursor;
-import org.springframework.data.redis.core.ScanOptions;
-import org.springframework.data.redis.core.SetOperations;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 
 /**
  * {@link TeamService} 的单元测试。
@@ -42,14 +39,8 @@ class TeamServiceTest {
   /** 项目服务 mock。 */
   private IProjectService projectService;
 
-  /** Redis 模板 mock。 */
-  private StringRedisTemplate redisTemplate;
-
-  /** Redis 字符串操作 mock。 */
-  private ValueOperations<String, String> valueOperations;
-
-  /** Redis 集合操作 mock。 */
-  private SetOperations<String, String> setOperations;
+  /** Redis 工具 mock。 */
+  private RedisUtil redisUtil;
 
   /** 被测团队服务。 */
   private TeamService teamService;
@@ -64,17 +55,12 @@ class TeamServiceTest {
 
   /** 初始化公共测试依赖。 */
   @BeforeEach
-  @SuppressWarnings("unchecked")
   void setUp() {
     teamMapper = Mockito.mock(TeamMapper.class);
     teamMemberMapper = Mockito.mock(TeamMemberMapper.class);
     projectService = Mockito.mock(IProjectService.class);
-    redisTemplate = Mockito.mock(StringRedisTemplate.class);
-    valueOperations = Mockito.mock(ValueOperations.class);
-    setOperations = Mockito.mock(SetOperations.class);
-    Mockito.when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-    Mockito.when(redisTemplate.opsForSet()).thenReturn(setOperations);
-    teamService = new TeamService(teamMapper, teamMemberMapper, projectService, redisTemplate);
+    redisUtil = Mockito.mock(RedisUtil.class);
+    teamService = new TeamService(teamMapper, teamMemberMapper, projectService, redisUtil);
   }
 
   /**
@@ -120,28 +106,39 @@ class TeamServiceTest {
   void removeMemberAdvancesVersionAndRebuildsCache() {
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
     Mockito.when(teamMemberMapper.delete(Mockito.any())).thenReturn(1);
-    Mockito.when(valueOperations.increment("wcow:team:ver:1")).thenReturn(2L);
+    Mockito.when(redisUtil.increment("wcow:team:1")).thenReturn(2L);
     teamService.removeMember(1L, 1L, 2L);
-    Mockito.verify(valueOperations).increment("wcow:team:ver:1");
+    Mockito.verify(redisUtil).increment("wcow:team:1");
 
-    Mockito.when(valueOperations.get("wcow:team:ver:1")).thenReturn("2");
-    Mockito.when(redisTemplate.hasKey("wcow:team:members:1:v2")).thenReturn(false);
+    Mockito.when(redisUtil.get("wcow:team:1")).thenReturn("2");
+    Mockito.when(redisUtil.hasKey("wcow:team:members:1:2")).thenReturn(false);
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
     Mockito.when(teamMemberMapper.selectList(Mockito.any())).thenReturn(List.of());
     boolean member = teamService.isMember(1L, 2L);
     Assertions.assertFalse(member);
     ArgumentCaptor<String[]> valuesCaptor = ArgumentCaptor.forClass(String[].class);
-    Mockito.verify(setOperations).add(Mockito.eq("wcow:team:members:1:v2"), valuesCaptor.capture());
+    Mockito.verify(redisUtil).sAdd(Mockito.eq("wcow:team:members:1:2"), valuesCaptor.capture());
     Assertions.assertArrayEquals(new String[] {"1"}, valuesCaptor.getValue());
-    Mockito.verify(redisTemplate).expire("wcow:team:members:1:v2", Duration.ofSeconds(600));
+    Mockito.verify(redisUtil).expire("wcow:team:members:1:2", Duration.ofSeconds(600));
+  }
+
+  /** U12：isMember 命中成员集合缓存时直接经 sIsMember 判定。 */
+  @Test
+  void isMemberReturnsTrueWhenCacheHit() {
+    Mockito.when(redisUtil.get("wcow:team:1")).thenReturn("2");
+    Mockito.when(redisUtil.hasKey("wcow:team:members:1:2")).thenReturn(true);
+    Mockito.when(redisUtil.sIsMember("wcow:team:members:1:2", "2")).thenReturn(true);
+    Assertions.assertTrue(teamService.isMember(1L, 2L));
+    Mockito.verify(redisUtil).sIsMember("wcow:team:members:1:2", "2");
+    Mockito.verify(teamMapper, Mockito.never()).selectById(1L);
   }
 
   /** T4：成员被移除后访问团队返回 403。 */
   @Test
   void removedMemberGetsForbiddenOnGetTeam() {
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
-    Mockito.when(valueOperations.get("wcow:team:ver:1")).thenReturn("2");
-    Mockito.when(redisTemplate.hasKey("wcow:team:members:1:v2")).thenReturn(false);
+    Mockito.when(redisUtil.get("wcow:team:1")).thenReturn("2");
+    Mockito.when(redisUtil.hasKey("wcow:team:members:1:2")).thenReturn(false);
     Mockito.when(teamMemberMapper.selectList(Mockito.any())).thenReturn(List.of());
     PlatformException exception =
         Assertions.assertThrows(PlatformException.class, () -> teamService.get(2L, 1L));
@@ -161,23 +158,16 @@ class TeamServiceTest {
 
   /** T1：删除团队委托项目服务清理团队项目，并清理成员、团队与 Redis 缓存和邀请码。 */
   @Test
-  @SuppressWarnings("unchecked")
   void deleteTeamCleansDatabaseAndRedis() {
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
-    Cursor<String> memberCursor = Mockito.mock(Cursor.class);
-    Mockito.when(memberCursor.hasNext()).thenReturn(false);
-    Cursor<String> inviteCursor = Mockito.mock(Cursor.class);
-    Mockito.when(inviteCursor.hasNext()).thenReturn(true, false);
-    Mockito.when(inviteCursor.next()).thenReturn("wcow:invite:ABCDEFGH");
-    Mockito.when(redisTemplate.scan(Mockito.any(ScanOptions.class)))
-        .thenReturn(memberCursor, inviteCursor);
-    Mockito.when(valueOperations.get("wcow:invite:ABCDEFGH")).thenReturn("1");
-    Mockito.when(valueOperations.get("wcow:invite:OTHERKEY")).thenReturn("2");
+    Mockito.when(redisUtil.scan("wcow:invite:*")).thenReturn(Set.of("wcow:invite:ABCDEFGH"));
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn("1");
 
     teamService.delete(1L, 1L);
 
-    Mockito.verify(redisTemplate).delete("wcow:team:ver:1");
-    Mockito.verify(redisTemplate).delete("wcow:invite:ABCDEFGH");
+    Mockito.verify(redisUtil).delete("wcow:team:1");
+    Mockito.verify(redisUtil).deleteByPattern("wcow:team:members:1:*");
+    Mockito.verify(redisUtil).delete("wcow:invite:ABCDEFGH");
     Mockito.verify(projectService).deleteByTeamId(1L);
     Mockito.verify(teamMemberMapper).delete(Mockito.any());
     Mockito.verify(teamMapper).deleteById(1L);

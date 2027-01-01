@@ -43,11 +43,11 @@
 - 依赖与版本：固定版本、禁止预发布与浮动标签、按需最小化、开发依赖隔离，详见 [docs/engineering-spec.md](docs/engineering-spec.md)「依赖与版本规则」。
 - 配置格式：可使用 YAML（`.yml`、`.yaml`）表达的配置一律使用 YAML，不使用 XML，详见 [docs/engineering-spec.md](docs/engineering-spec.md)「配置格式规则」。
 - 需求确认与改动边界：每条改动对应需求条目，未确认内容不得实施，详见 [docs/change-scope-spec.md](docs/change-scope-spec.md)。
-- 结构与编码：包结构、依赖方向、ArchUnit 与五语言编码约束，详见 [docs/project-structure-spec.md](docs/project-structure-spec.md)「编码约束」；Java SQL 编写禁止字符串列名、SQL 字符串拼接与字符串 SQL 片段，统一 Lambda 条件构造，详见同文档「编码约束」SQL 编写条款。
+- 结构与编码：包结构、依赖方向、ArchUnit 与五语言编码约束，详见 [docs/project-structure-spec.md](docs/project-structure-spec.md)「编码约束」；Redis 访问统一经 `common.util.RedisUtil`，JSON 统一经 `common.serialization.JsonSerializer` 配置，禁止业务代码注入 RedisTemplate 或自建 JsonMapper；Java SQL 编写禁止字符串列名、SQL 字符串拼接与字符串 SQL 片段，统一 Lambda 条件构造，详见同文档「编码约束」SQL 编写条款。
 - 契约：四组契约、错误与事件结构、MCP 协议版本 `2025-11-25` 与生成文件，详见 [docs/contract-spec.md](docs/contract-spec.md)。
 - 测试与验收：TDD 顺序、定向测试、测试卫生门禁、真实环境验收，详见 [docs/plan-development-spec.md](docs/plan-development-spec.md)、[docs/test-maintenance-spec.md](docs/test-maintenance-spec.md)、[docs/acceptance-spec.md](docs/acceptance-spec.md)。
 - 日志与文档：统一 JSON 日志与追踪、模块文档与注释要求，详见 [docs/logging-spec.md](docs/logging-spec.md)、[docs/documentation-spec.md](docs/documentation-spec.md)。
-- Apifox 同步：接口新增、修改、删除完成后必须执行 `apifox sync` 并确认 `apifox check` 无差异；所有需要登录鉴权的接口契约必须引用 `components.parameters.Authorization`，`apifox sync` 会自动为其写入令牌提取与令牌失效自动刷新后置脚本。
+- Apifox 同步：接口新增、修改、删除完成后必须执行 `apifox sync` 并确认 `apifox check` 无差异；所有需要登录鉴权的接口契约必须引用 `components.parameters.Authorization`，`apifox sync` 会自动为其写入令牌提取与令牌失效自动刷新后置脚本，并为非 `application/json` 请求体写入显式 `Content-Type` 请求头；`.githooks/pre-commit` 在契约暂存时执行 `apifox check` 拦截未同步提交。
 - Git 推送：任何情况下禁止执行 `git push` 或任何远程推送操作，只允许本地 `git add` 与 `git commit`，推送一律由用户手动执行；`.githooks/pre-push` 已加保护，仅交互终端手动推送放行，非交互环境拦截。
 
 ## 4. 配置与运行

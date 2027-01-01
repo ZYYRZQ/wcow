@@ -35,8 +35,14 @@ uv run --package wcow-repo-tools wcow-tools apifox check
 
 - `apifox sync` 自动为 `POST /api/sessions`、`PATCH /api/sessions/current` 写入令牌提取后置脚本，写入环境变量 `accessToken`、`refreshToken`。
 - `apifox sync` 自动为携带 `Authorization` 请求头的受保护接口写入自动刷新后置脚本：响应 401（或 403 且错误码为 `UNAUTHENTICATED`）时使用 `refreshToken` 调用 `PATCH /api/sessions/current` 并写回新令牌。
+- `apifox sync` 自动为非 `application/json` 的请求体补充显式 `Content-Type` 请求头并同步 `mediaType`；Apifox 默认按 Body 类型自动发送 `application/json`，缺少显式请求头会导致 `application/merge-patch+json` 接口返回 415。
 - 所有需要登录鉴权的接口必须在契约中引用 `components.parameters.Authorization`，`check-contracts` 强制校验；新增受保护接口禁止省略该参数，同步后自动挂载自动刷新脚本。
 - Apifox 客户端需选中 `dev` 环境；`baseUrl` 缺省时脚本回退为 `http://localhost:8080`。
+
+## 差异判定
+
+- `apifox check` 对比 `(method, path)` 的 `summary`、请求体媒体类型与显式 `Content-Type` 请求头，任一不一致均计入 `changed`。
+- `.githooks/pre-commit` 在 `contracts/http/openapi.yaml` 被暂存时自动执行 `apifox check`，存在差异或校验失败时拦截提交。
 
 ## 约束
 

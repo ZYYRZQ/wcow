@@ -159,7 +159,24 @@ def test_c9_sync_configures_endpoint_post_scripts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _set_credentials(monkeypatch)
-    _write_openapi(tmp_path, {"/api/alpha": {"get": {"summary": "Alpha"}}})
+    _write_openapi(
+        tmp_path,
+        {
+            "/api/alpha": {"get": {"summary": "Alpha"}},
+            "/api/teams/{teamId}": {
+                "patch": {
+                    "summary": "Update a team",
+                    "requestBody": {
+                        "content": {
+                            "application/merge-patch+json": {
+                                "schema": {"$ref": "#/components/schemas/TeamUpdate"}
+                            }
+                        }
+                    },
+                }
+            },
+        },
+    )
     remote = {"paths": {"/api/alpha": {"get": {"summary": "Alpha"}}}}
     items = [
         {
@@ -190,6 +207,14 @@ def test_c9_sync_configures_endpoint_post_scripts(
             "name": "Health",
             "parameters": {"header": []},
         },
+        {
+            "id": 5,
+            "method": "patch",
+            "path": "/api/teams/{teamId}",
+            "name": "Update a team",
+            "requestBody": {"type": "application/json", "mediaType": ""},
+            "parameters": {"header": [{"name": "Authorization"}]},
+        },
     ]
     updates: list[tuple[str, dict[str, Any]]] = []
 
@@ -211,7 +236,7 @@ def test_c9_sync_configures_endpoint_post_scripts(
     monkeypatch.setattr(apifox, "_request", fake)
     monkeypatch.chdir(tmp_path)
     assert main(["apifox", "sync"]) == 0
-    assert len(updates) == 3
+    assert len(updates) == 4
     by_path = dict(updates)
     login = by_path["/api/v1/projects/9192505/http-apis/1"]
     assert login["postProcessors"][0]["data"] == apifox.SESSION_EXTRACT_SCRIPT
@@ -219,6 +244,14 @@ def test_c9_sync_configures_endpoint_post_scripts(
     assert refresh["postProcessors"][0]["data"] == apifox.SESSION_EXTRACT_SCRIPT
     teams = by_path["/api/v1/projects/9192505/http-apis/3"]
     assert teams["postProcessors"][0]["data"] == apifox.TOKEN_REFRESH_SCRIPT
+    update_team = by_path["/api/v1/projects/9192505/http-apis/5"]
+    content_type_headers = [
+        header
+        for header in update_team["parameters"]["header"]
+        if header["name"] == "Content-Type"
+    ]
+    assert content_type_headers[0]["example"] == "application/merge-patch+json"
+    assert update_team["requestBody"]["mediaType"] == "application/merge-patch+json"
 
 
 def test_c8_sync_runs_check_and_keeps_zero_exit(

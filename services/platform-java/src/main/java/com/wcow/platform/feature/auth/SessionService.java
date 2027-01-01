@@ -2,12 +2,12 @@ package com.wcow.platform.feature.auth;
 
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.common.util.RespUtil;
 import com.wcow.platform.feature.auth.dto.TokenPairDto;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicLong;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
@@ -21,7 +21,7 @@ import reactor.core.publisher.Mono;
  * <p>Redis key 约定（已登记 docs/redis-key-spec.md）：
  *
  * <ul>
- *   <li>{@code wcow:session:ver:{userId}}：当前会话版本号，TTL 与 refresh 有效期一致
+ *   <li>{@code wcow:session:{userId}}：当前会话版本号，TTL 与 refresh 有效期一致
  *   <li>{@code wcow:session:replay:{userId}:{oldVersion}}：刷新幂等记录，TTL 10 秒，值为刷新后的新版本号
  * </ul>
  *
@@ -31,7 +31,7 @@ import reactor.core.publisher.Mono;
 public class SessionService {
 
   /** 会话版本 key 前缀。 */
-  private static final String SESSION_PREFIX = "wcow:session:ver:";
+  private static final String SESSION_PREFIX = "wcow:session:";
 
   /** 刷新幂等 key 前缀。 */
   private static final String REPLAY_PREFIX = "wcow:session:replay:";
@@ -48,21 +48,20 @@ public class SessionService {
   /** JWT 配置属性。 */
   private final JwtProperties jwtProperties;
 
-  /** Redis 字符串操作模板。 */
-  private final StringRedisTemplate redisTemplate;
+  /** Redis 访问工具。 */
+  private final RedisUtil redisUtil;
 
   /**
    * 构造会话服务。
    *
    * @param jwtUtil JWT 编解码工具
    * @param jwtProperties JWT 配置属性
-   * @param redisTemplate Redis 字符串操作模板
+   * @param redisUtil Redis 访问工具
    */
-  public SessionService(
-      JwtUtil jwtUtil, JwtProperties jwtProperties, StringRedisTemplate redisTemplate) {
+  public SessionService(JwtUtil jwtUtil, JwtProperties jwtProperties, RedisUtil redisUtil) {
     this.jwtUtil = jwtUtil;
     this.jwtProperties = jwtProperties;
-    this.redisTemplate = redisTemplate;
+    this.redisUtil = redisUtil;
   }
 
   /**
@@ -114,7 +113,7 @@ public class SessionService {
    */
   private TokenPairDto generateBlocking(long userId) {
     long version = nextVersion();
-    redisTemplate.opsForValue().set(sessionKey(userId), Long.toString(version), refreshTtl());
+    redisUtil.set(sessionKey(userId), Long.toString(version), refreshTtl());
     return issue(userId, version);
   }
 
@@ -127,7 +126,7 @@ public class SessionService {
   private long authBlocking(String token) {
     JwtUtil.Payload payload = jwtUtil.decode(token, jwtProperties.getAccess().getSecret());
     long userId = Long.parseLong(payload.sub());
-    String current = redisTemplate.opsForValue().get(sessionKey(userId));
+    String current = redisUtil.get(sessionKey(userId));
     if (!StringUtils.hasText(current) || Long.parseLong(current) != payload.ver()) {
       throw expired();
     }
@@ -143,7 +142,7 @@ public class SessionService {
   private TokenPairDto refreshBlocking(String refreshToken) {
     JwtUtil.Payload payload = jwtUtil.decode(refreshToken, jwtProperties.getRefresh().getSecret());
     long userId = Long.parseLong(payload.sub());
-    String currentRaw = redisTemplate.opsForValue().get(sessionKey(userId));
+    String currentRaw = redisUtil.get(sessionKey(userId));
     if (!StringUtils.hasText(currentRaw)) {
       throw expired();
     }
@@ -151,17 +150,15 @@ public class SessionService {
     if (current == payload.ver()) {
       // 首次刷新：推进会话版本并写入 10 秒 replay 记录，供并发或重试请求幂等复用
       long version = nextVersion();
-      redisTemplate.opsForValue().set(sessionKey(userId), Long.toString(version), refreshTtl());
-      redisTemplate
-          .opsForValue()
-          .set(
-              replayKey(userId, payload.ver()),
-              Long.toString(version),
-              Duration.ofSeconds(REPLAY_TTL_SECONDS));
+      redisUtil.set(sessionKey(userId), Long.toString(version), refreshTtl());
+      redisUtil.set(
+          replayKey(userId, payload.ver()),
+          Long.toString(version),
+          Duration.ofSeconds(REPLAY_TTL_SECONDS));
       return issue(userId, version);
     }
     // 版本已变化：只有 replay 命中且记录的新版本仍等于当前会话版本时才幂等补发
-    String replayRaw = redisTemplate.opsForValue().get(replayKey(userId, payload.ver()));
+    String replayRaw = redisUtil.get(replayKey(userId, payload.ver()));
     if (!StringUtils.hasText(replayRaw) || Long.parseLong(replayRaw) != current) {
       throw expired();
     }
@@ -184,7 +181,7 @@ public class SessionService {
     }
     long userId = Long.parseLong(payload.sub());
     // 推进版本号并续 7 天 TTL，旧 access 与 refresh 令牌立即失效
-    redisTemplate.opsForValue().set(sessionKey(userId), Long.toString(nextVersion()), refreshTtl());
+    redisUtil.set(sessionKey(userId), Long.toString(nextVersion()), refreshTtl());
   }
 
   /**

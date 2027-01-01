@@ -57,6 +57,7 @@ wcow/
 │   ├── vector/vector.yaml       # Vector 采集与转发配置
 │   └── secrets/                 # 本地密钥目录（仅 .gitkeep 入库）
 ├── scripts/                     # 本地 CI 脚本 ci-local.sh / ci-local.ps1
+├── .githooks/pre-commit         # 契约暂存时校验 Apifox 同步
 ├── .githooks/pre-push           # 推送触发 CI 监测
 └── .github/workflows/ci.yml     # GitHub Actions CI/CD
 ```

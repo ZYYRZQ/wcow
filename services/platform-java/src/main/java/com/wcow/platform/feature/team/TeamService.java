@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.project.api.IProjectService;
 import com.wcow.platform.feature.team.api.ITeamService;
 import com.wcow.platform.feature.team.dto.TeamCreateDto;
@@ -16,9 +17,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import org.springframework.data.redis.core.Cursor;
-import org.springframework.data.redis.core.ScanOptions;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -28,7 +26,7 @@ import org.springframework.util.StringUtils;
  * 团队与成员业务服务。
  *
  * <p>负责团队 CRUD、双角色判定（isCreator / isMember）与成员移除。成员关系使用 Redis 版本号缓存： 版本号 key 为 {@code
- * wcow:team:ver:{teamId}}（缺省按 1），成员集合 key 为 {@code wcow:team:members:{teamId}:v{version}}（TTL 10
+ * wcow:team:{teamId}}（缺省按 1），成员集合 key 为 {@code wcow:team:members:{teamId}:{version}}（TTL 10
  * 分钟）；成员移除后 INCR 版本号使旧缓存自然失效。
  */
 @Service
@@ -43,8 +41,8 @@ public class TeamService implements ITeamService {
   /** 项目服务接口，用于团队删除时委托清理项目。 */
   private final IProjectService projectService;
 
-  /** Redis 字符串操作模板。 */
-  private final StringRedisTemplate redisTemplate;
+  /** Redis 访问工具。 */
+  private final RedisUtil redisUtil;
 
   /**
    * 构造团队服务。
@@ -52,17 +50,17 @@ public class TeamService implements ITeamService {
    * @param teamMapper 团队数据访问接口
    * @param teamMemberMapper 团队成员数据访问接口
    * @param projectService 项目服务接口
-   * @param redisTemplate Redis 字符串操作模板
+   * @param redisUtil Redis 访问工具
    */
   public TeamService(
       TeamMapper teamMapper,
       TeamMemberMapper teamMemberMapper,
       IProjectService projectService,
-      StringRedisTemplate redisTemplate) {
+      RedisUtil redisUtil) {
     this.teamMapper = teamMapper;
     this.teamMemberMapper = teamMemberMapper;
     this.projectService = projectService;
-    this.redisTemplate = redisTemplate;
+    this.redisUtil = redisUtil;
   }
 
   /**
@@ -213,15 +211,14 @@ public class TeamService implements ITeamService {
    */
   @Override
   public boolean isMember(long teamId, long userId) {
-    String versionValue = redisTemplate.opsForValue().get(versionKey(teamId));
+    String versionValue = redisUtil.get(versionKey(teamId));
     long version = 1L;
     if (StringUtils.hasText(versionValue)) {
       version = Long.parseLong(versionValue);
     }
-    String membersKey = membersKey(teamId, version);
-    if (Boolean.TRUE.equals(redisTemplate.hasKey(membersKey))) {
-      return Boolean.TRUE.equals(
-          redisTemplate.opsForSet().isMember(membersKey, Long.toString(userId)));
+    String key = membersKey(teamId, version);
+    if (redisUtil.hasKey(key)) {
+      return redisUtil.sIsMember(key, Long.toString(userId));
     }
     TeamEntity entity = teamMapper.selectById(teamId);
     if (entity == null) {
@@ -235,8 +232,8 @@ public class TeamService implements ITeamService {
     for (TeamMemberEntity row : rows) {
       members.add(String.valueOf(row.getUserId()));
     }
-    redisTemplate.opsForSet().add(membersKey, members.toArray(String[]::new));
-    redisTemplate.expire(membersKey, Duration.ofSeconds(600));
+    redisUtil.sAdd(key, members.toArray(String[]::new));
+    redisUtil.expire(key, Duration.ofSeconds(600));
     return members.contains(String.valueOf(userId));
   }
 
@@ -264,10 +261,10 @@ public class TeamService implements ITeamService {
       throw new PlatformException(ErrorCode.NOT_FOUND, "成员不存在");
     }
     String key = versionKey(teamId);
-    Long next = redisTemplate.opsForValue().increment(key);
+    long next = redisUtil.increment(key);
     // 版本号缺失时 INCR 得到 1 与缺省版本相同，需推进到 2 才能保证旧缓存失效
-    if (next == null || next <= 1) {
-      redisTemplate.opsForValue().set(key, "2");
+    if (next <= 1) {
+      redisUtil.set(key, "2");
     }
   }
 
@@ -277,31 +274,13 @@ public class TeamService implements ITeamService {
    * @param teamId 团队 id
    */
   private void cleanupTeamRedis(long teamId) {
-    redisTemplate.delete(versionKey(teamId));
-    deleteByPattern("wcow:team:members:" + teamId + ":v*");
+    redisUtil.delete(versionKey(teamId));
+    redisUtil.deleteByPattern("wcow:team:members:" + teamId + ":*");
     String teamIdText = String.valueOf(teamId);
-    try (Cursor<String> cursor =
-        redisTemplate.scan(ScanOptions.scanOptions().match("wcow:invite:*").count(100).build())) {
-      while (cursor.hasNext()) {
-        String key = cursor.next();
-        String value = redisTemplate.opsForValue().get(key);
-        if (teamIdText.equals(value)) {
-          redisTemplate.delete(key);
-        }
-      }
-    }
-  }
-
-  /**
-   * 按通配模式扫描并删除 Redis key。
-   *
-   * @param pattern 匹配模式
-   */
-  private void deleteByPattern(String pattern) {
-    try (Cursor<String> cursor =
-        redisTemplate.scan(ScanOptions.scanOptions().match(pattern).count(100).build())) {
-      while (cursor.hasNext()) {
-        redisTemplate.delete(cursor.next());
+    for (String key : redisUtil.scan("wcow:invite:*")) {
+      String value = redisUtil.get(key);
+      if (teamIdText.equals(value)) {
+        redisUtil.delete(key);
       }
     }
   }
@@ -338,7 +317,7 @@ public class TeamService implements ITeamService {
    * @return Redis key
    */
   private static String versionKey(long teamId) {
-    return "wcow:team:ver:" + teamId;
+    return "wcow:team:" + teamId;
   }
 
   /**
@@ -349,7 +328,7 @@ public class TeamService implements ITeamService {
    * @return Redis key
    */
   private static String membersKey(long teamId, long version) {
-    return "wcow:team:members:" + teamId + ":v" + version;
+    return "wcow:team:members:" + teamId + ":" + version;
   }
 
   /**

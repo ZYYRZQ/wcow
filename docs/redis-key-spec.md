@@ -16,6 +16,7 @@
 - 值格式：字符串、整数或 JSON；集合用 SET，队列用 LIST，锁用 STRING。
 - 值禁止出现明文凭据；密钥引用一律占位符或摘要。
 - 新 key 必须先登记注册表再使用；未注册 key 禁止写入。
+- key 段仅保留业务含义，禁止 `ver`、`v` 等仅描述值类型或值含义的段；key 变更与本文档登记同步。
 
 ## 3. 全局配置
 
@@ -33,11 +34,11 @@ command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wcow}", "--appendo
 
 | key | 类型 | 值 | TTL | 写入方 | 读取方 | 落地 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `wcow:session:ver:{userId}` | STRING | 会话版本号整数 | 7 天 | platform-app（M2）登录 / 刷新 / 登出 | platform-app（M2）鉴权过滤器 | S3 | 单点会话版本，令牌 `ver` 必须等于当前值才放行 |
+| `wcow:session:{userId}` | STRING | 会话版本号整数 | 7 天 | platform-app（M2）登录 / 刷新 / 登出 | platform-app（M2）鉴权过滤器 | S3 | 单点会话版本，令牌 `ver` 必须等于当前值才放行 |
 | `wcow:session:replay:{userId}:{oldVersion}` | STRING | 刷新后的新版本号整数 | 10 秒 | platform-app（M2）刷新 | platform-app（M2）刷新幂等 | S3 | 并发 / 重试刷新 10 秒窗口内返回当前版本令牌 |
 | `wcow:idem:{key}` | STRING | 首次响应 JSON（`status`、`location`、`body`） | 24 小时 | platform-app（M2）幂等过滤器 | platform-app（M2）幂等过滤器 | S3 | `Idempotency-Key` 同键重复提交返回首次结果 |
-| `wcow:team:ver:{teamId}` | STRING | 团队成员关系版本号整数，初始 1 | 无 | platform-app（M2）成员移除时 INCR | platform-app（M2）会话校验 | S3 | 成员关系失效控制 |
-| `wcow:team:members:{teamId}:v{version}` | SET | 成员 userId 集合（含创建者） | 10 分钟 | platform-app（M2）缓存回填 | platform-app（M2）成员关系校验 | S3 | 成员集合缓存，版本号自增后旧 key 自然失效 |
+| `wcow:team:{teamId}` | STRING | 团队成员关系版本号整数，初始 1 | 无 | platform-app（M2）成员移除时 INCR | platform-app（M2）会话校验 | S3 | 成员关系失效控制 |
+| `wcow:team:members:{teamId}:{version}` | SET | 成员 userId 集合（含创建者） | 10 分钟 | platform-app（M2）缓存回填 | platform-app（M2）成员关系校验 | S3 | 成员集合缓存，版本号自增后旧 key 自然失效 |
 | `wcow:invite:{code}` | STRING | teamId | 24 小时 | platform-app（M2）邀请码生成（SET NX，code 为 8 位大写字母数字，去除 I/O/0/1） | platform-app（M2）加入校验，成功后 DEL | S3 | 邀请码 |
 | `wcow:audit:pending` | LIST | 审计事件 JSON（对齐 `audit_logs` 脱敏列约束） | 无 | platform-app（M4）审计埋点 | platform-app（M5）消费批量落库 | S5 | 审计事件缓冲，MQ 仅发通知 |
 | `wcow:mcp:tools:{service}` | STRING | 工具名与入参 schema 摘要 JSON | 5 分钟 | orchestrator（M11）工具发现 | orchestrator（M11）调用前读取 | S9 | 工具发现缓存 |

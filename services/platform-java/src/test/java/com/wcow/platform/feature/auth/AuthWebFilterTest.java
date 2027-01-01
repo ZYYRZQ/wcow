@@ -1,5 +1,6 @@
 package com.wcow.platform.feature.auth;
 
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.health.HealthController;
 import com.wcow.platform.web.PlatformExceptionHandler;
 import com.wcow.platform.web.TraceContextWebFilter;
@@ -8,8 +9,6 @@ import java.util.Set;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
@@ -41,18 +40,15 @@ class AuthWebFilterTest {
    *
    * @return WebTestClient 实例
    */
-  @SuppressWarnings("unchecked")
   private WebTestClient client() {
     JwtProperties properties = new JwtProperties();
     properties.getAccess().setSecret(ACCESS_SECRET);
     properties.getAccess().setTtl(3600);
     properties.getRefresh().setSecret(REFRESH_SECRET);
     properties.getRefresh().setTtl(604800);
-    JwtUtil jwtUtil = new JwtUtil(properties, mapper);
-    StringRedisTemplate redisTemplate = Mockito.mock(StringRedisTemplate.class);
-    ValueOperations<String, String> valueOperations = Mockito.mock(ValueOperations.class);
-    Mockito.when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-    SessionService sessionService = new SessionService(jwtUtil, properties, redisTemplate);
+    JwtUtil jwtUtil = new JwtUtil(properties);
+    RedisUtil redisUtil = Mockito.mock(RedisUtil.class);
+    SessionService sessionService = new SessionService(jwtUtil, properties, redisUtil);
     AuthWebFilter filter = new AuthWebFilter(sessionService, jwtUtil, properties, mapper);
     return WebTestClient.bindToController(
             new HealthController(), new ProtectedController(), new McpController())

@@ -5,6 +5,7 @@ import com.wcow.platform.common.error.PlatformException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Map;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -39,7 +40,21 @@ class JwtUtilTest {
     properties.getAccess().setTtl(3600);
     properties.getRefresh().setSecret(refreshSecret);
     properties.getRefresh().setTtl(604800);
-    return new JwtUtil(properties, mapper);
+    return new JwtUtil(properties);
+  }
+
+  /** U11：编码后的 payload 段中 iat、exp、ver 保持 JSON 数值。 */
+  @Test
+  void encodedPayloadKeepsNumericClaims() {
+    JwtUtil jwtUtil = createUtil(ACCESS_SECRET, REFRESH_SECRET);
+    long now = Instant.now().getEpochSecond();
+    String token = jwtUtil.encode(new JwtUtil.Payload("7", now, now + 3600, 3), ACCESS_SECRET);
+    String payloadSegment = token.split("\\.", -1)[1];
+    Map<?, ?> payload = mapper.readValue(Base64.getUrlDecoder().decode(payloadSegment), Map.class);
+    Assertions.assertTrue(payload.get("iat") instanceof Number);
+    Assertions.assertTrue(payload.get("exp") instanceof Number);
+    Assertions.assertTrue(payload.get("ver") instanceof Number);
+    Assertions.assertEquals(3, ((Number) payload.get("ver")).intValue());
   }
 
   /**

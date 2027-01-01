@@ -49,6 +49,7 @@ wcow/
 ├── scripts/
 │   ├── ci-local.sh                        # 本地模拟 CI（bash）
 │   └── ci-local.ps1                       # 本地模拟 CI（PowerShell）
+├── .githooks/pre-commit                   # 契约暂存时校验 Apifox 同步状态
 ├── .githooks/pre-push                     # 推送后台触发 ci-watch
 └── .github/workflows/ci.yml
 ```
@@ -89,7 +90,7 @@ wcow/
 
 | 模块 | 允许依赖 | 禁止依赖 |
 | --- | --- | --- |
-| `platform-java` 的 `common..` | JDK、Spring、Log4j2 | `config..`、`feature..`、`gateway..`、`web..`、`logging..` |
+| `platform-java` 的 `common..` | JDK、Spring、Spring Data Redis、Jackson（`tools.jackson`）、Log4j2 | `config..`、`feature..`、`gateway..`、`web..`、`logging..` |
 | `platform-java` 的 `config..` | `common..`、MyBatis、Spring | `feature..`、`gateway..`、`web..` |
 | `platform-java` 的 `feature/auth..` | `common..`、`config..`、`logging..`、`feature/user/api..` | 其他 feature 非 api 包、`gateway..` |
 | `platform-java` 的 `feature/user..` | `common..`、`config..`、`logging..` | 其他全部 feature 包、`gateway..` |
@@ -114,7 +115,7 @@ gateway / web / logging ──> common
 
 | 模块 | 测试目录 |
 | --- | --- |
-| `platform-java` | `src/test/java/com/wcow/platform/`：`common/trace/TraceContextDtoTest`、`common/util/{BcryptUtilTest,RespUtilTest}`、`feature/health/HealthControllerTest`、`feature/auth/{AuthFlowIntegrationTest,JwtUtilTest,SessionServiceTest,AuthWebFilterTest}`、`feature/user/{UserServiceTest,UserControllerTest}`、`feature/team/{TeamServiceTest,InviteServiceTest,TeamControllerTest}`、`feature/project/{ProjectServiceTest,ProjectControllerTest}`、`logging/JsonLogLayoutTest`、`web/{TraceContextWebFilterTest,PlatformExceptionHandlerTest,IdempotencyWebFilterTest,NotImplementedStubControllerTest}`、`gateway/{McpProxyControllerTest,LlmToolControllerTest,McpProxyClientTest,McpErrorNormalizerTest}`、`architecture/{ArchitectureTest,ErrorCodeContractTest,ToolCatalogContractTest}`、`support/LogCapture` |
+| `platform-java` | `src/test/java/com/wcow/platform/`：`common/trace/TraceContextDtoTest`、`common/util/{BcryptUtilTest,RespUtilTest,RedisUtilTest}`、`common/serialization/JsonSerializerTest`、`feature/health/HealthControllerTest`、`feature/auth/{AuthFlowIntegrationTest,JwtUtilTest,SessionServiceTest,AuthWebFilterTest}`、`feature/user/{UserServiceTest,UserControllerTest}`、`feature/team/{TeamServiceTest,InviteServiceTest,TeamControllerTest}`、`feature/project/{ProjectServiceTest,ProjectControllerTest}`、`logging/JsonLogLayoutTest`、`web/{TraceContextWebFilterTest,PlatformExceptionHandlerTest,IdempotencyWebFilterTest,NotImplementedStubControllerTest}`、`gateway/{McpProxyControllerTest,LlmToolControllerTest,McpProxyClientTest,McpErrorNormalizerTest}`、`architecture/{ArchitectureTest,ErrorCodeContractTest,ToolCatalogContractTest}`、`support/LogCapture` |
 | `mcp-code-go` | 与源码同包的 `*_test.go`：`internal/logging/logging_test.go`、`internal/server/server_test.go`、`internal/server/trace_test.go`、`internal/contract/contract_test.go` |
 | `mcp-intel-python` | `tests/`（`test_health.py`、`test_logging.py`、`test_tools.py`、`test_contract.py`） |
 | `mcp-sandbox-rust` | `src/logging.rs` 内 `#[cfg(test)]`、`src/server.rs` 内 `#[cfg(test)]`、`tests/`（`contract_test.rs`、`health_test.rs`、`main_error_test.rs`） |
@@ -135,13 +136,17 @@ gateway / web / logging ──> common
 9. `ErrorCode` 枚举名称集合等于 `contracts/common/error.schema.json` 的 `code` 枚举与 `contracts.py` `ERROR_CODES`。
 10. `ToolCatalogGen.SERVICE_TOOLS` 与 `contracts/mcp/tools` 按 service 分组结果一致。
 11. `feature..` 不调用 `reactor.core.publisher.Mono#fromCallable` 与 `reactor.core.publisher.Mono#fromRunnable`，阻塞调用统一经 `RespUtil` 包装。
+12. 除 `com.wcow.platform.common.util.RedisUtil` 外全部生产包禁止依赖 `org.springframework.data.redis.core.StringRedisTemplate`、`RedisTemplate`、`RedisOperations`、`ReactiveRedisTemplate`、`ReactiveRedisOperations`。
+13. `JsonMapper.builder()`、`new JsonMapper(`、`new ObjectMapper(` 调用仅允许出现在 `com.wcow.platform.common.serialization..` 与 `com.wcow.platform.feature.auth.JwtUtil`。
 
 ## 7. 编码约束
 
 ### 7.1 Java
 
 - 记录数据载体类名以 `Dto` 结尾，禁止 `*View`、`*Result`、`*Command` 等后缀；异常载体 `ProxyResult` 为上游响应包装，不对外暴露。
-- 全局 Jackson `ObjectMapper` 由 `GatewayConfig` 提供单一 Bean，生产代码禁止自行 `new ObjectMapper()`。
+- Redis 访问禁止业务代码直接调用 `StringRedisTemplate` 等 Redis 客户端，统一经 `common.util.RedisUtil`；后续 Redisson 分布式锁同样先封装进 common 层工具再使用，不直接注入 `RedissonClient`；新操作先扩展 `RedisUtil` 再使用。
+- 全局 `ObjectMapper` Bean 由 `JsonSerializer.defaultMapper()` 构造；`JsonMapper.builder()`、`new JsonMapper(`、`new ObjectMapper(` 调用仅允许 `common.serialization` 与 `feature.auth.JwtUtil`（JWT 属协议格式，禁止 Long 转字符串）。
+- 局部变量名禁止与为其赋值的方法同名。
 - 字符串去空白统一 `String#strip()`，禁止 `String#trim()`；字符串判空用 `org.springframework.util.StringUtils`，集合判空用 `org.springframework.util.CollectionUtils`。
 - 禁止 `import static` 引入常量；常量以 `XxxConstant.NAME` 引用。
 - 接口与类不得保留无引用接口；单一实现且无跨模块调用不建接口。

@@ -1,0 +1,9 @@
+#!/bin/sh
+# pre-commit 钩子：HTTP 契约暂存时校验 Apifox 是否已同步，未同步或校验失败则拦截提交
+if git diff --cached --name-only | grep -q '^contracts/http/openapi.yaml$'; then
+  if ! uv run --package wcow-repo-tools wcow-tools apifox check; then
+    echo "Apifox 接口未同步或校验失败，请先执行 wcow-tools apifox sync 后再提交" >&2
+    exit 1
+  fi
+fi
+exit 0

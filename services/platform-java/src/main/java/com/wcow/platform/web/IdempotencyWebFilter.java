@@ -2,8 +2,10 @@ package com.wcow.platform.web;
 
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.ErrorMessageDto;
+import com.wcow.platform.common.serialization.JsonSerializer;
 import com.wcow.platform.common.trace.TraceConstant;
 import com.wcow.platform.common.trace.TraceContextDto;
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.logging.TraceContextLog;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -19,7 +21,6 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -36,7 +37,6 @@ import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * POST 幂等重放过滤器。
@@ -70,21 +70,21 @@ public class IdempotencyWebFilter implements WebFilter {
   /** 幂等缓存有效期，24 小时。 */
   private static final Duration IDEM_TTL = Duration.ofHours(24);
 
-  /** Redis 字符串操作模板。 */
-  private final StringRedisTemplate redisTemplate;
+  /** Redis 访问工具。 */
+  private final RedisUtil redisUtil;
 
-  /** 全局 ObjectMapper。 */
-  private final ObjectMapper objectMapper;
+  /** JSON 序列化门面。 */
+  private final JsonSerializer jsonSerializer;
 
   /**
    * 构造幂等过滤器。
    *
-   * @param redisTemplate Redis 字符串操作模板
-   * @param objectMapper 全局 ObjectMapper
+   * @param redisUtil Redis 访问工具
+   * @param jsonSerializer JSON 序列化门面
    */
-  public IdempotencyWebFilter(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
-    this.redisTemplate = redisTemplate;
-    this.objectMapper = objectMapper;
+  public IdempotencyWebFilter(RedisUtil redisUtil, JsonSerializer jsonSerializer) {
+    this.redisUtil = redisUtil;
+    this.jsonSerializer = jsonSerializer;
   }
 
   /**
@@ -134,14 +134,14 @@ public class IdempotencyWebFilter implements WebFilter {
     String requestHash = sha256Hex(requestBody);
     String cached;
     try {
-      cached = redisTemplate.opsForValue().get(redisKey);
+      cached = redisUtil.get(redisKey);
     } catch (RuntimeException exception) {
       TraceContextLog.error(log, resolveTrace(exchange), "读取幂等缓存失败", exception);
       return writeError(exchange, ErrorCode.INTERNAL, "服务内部错误");
     }
     if (StringUtils.hasText(cached)) {
       try {
-        IdemCache cache = objectMapper.readValue(cached, IdemCache.class);
+        IdemCache cache = jsonSerializer.deserialize(cached, IdemCache.class);
         if (StringUtils.hasText(cache.requestHash()) && !cache.requestHash().equals(requestHash)) {
           return writeError(exchange, ErrorCode.IDEMPOTENCY_CONFLICT, "幂等键已用于不同请求体");
         }
@@ -229,7 +229,7 @@ public class IdempotencyWebFilter implements WebFilter {
     String body = new String(bytes, StandardCharsets.UTF_8);
     try {
       IdemCache cache = new IdemCache(status, location, body, requestHash, contentType);
-      redisTemplate.opsForValue().set(redisKey, objectMapper.writeValueAsString(cache), IDEM_TTL);
+      redisUtil.set(redisKey, jsonSerializer.serializeToString(cache), IDEM_TTL);
     } catch (RuntimeException exception) {
       TraceContextLog.error(log, resolveTrace(exchange), "写入幂等缓存失败", exception);
     }
@@ -274,7 +274,7 @@ public class IdempotencyWebFilter implements WebFilter {
     ErrorMessageDto body = new ErrorMessageDto(message);
     byte[] bytes;
     try {
-      bytes = objectMapper.writeValueAsBytes(body);
+      bytes = jsonSerializer.serialize(body);
     } catch (RuntimeException exception) {
       TraceContextLog.error(log, trace, "错误响应序列化失败", exception);
       bytes = "{}".getBytes(StandardCharsets.UTF_8);

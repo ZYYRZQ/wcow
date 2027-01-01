@@ -47,6 +47,27 @@ class ArchitectureTest {
   /** 禁止调用的字符串列名构造器工厂方法名集合。 */
   private static final Set<String> STRING_WRAPPER_FACTORY_METHODS = Set.of("query", "update");
 
+  /** Redis 客户端类型全限定名集合，生产代码仅 RedisUtil 允许依赖。 */
+  private static final Set<String> REDIS_CLIENT_TYPES =
+      Set.of(
+          "org.springframework.data.redis.core.StringRedisTemplate",
+          "org.springframework.data.redis.core.RedisTemplate",
+          "org.springframework.data.redis.core.RedisOperations",
+          "org.springframework.data.redis.core.ReactiveRedisTemplate",
+          "org.springframework.data.redis.core.ReactiveRedisOperations");
+
+  /** 唯一允许依赖 Redis 客户端的生产类全限定名。 */
+  private static final String REDIS_UTIL_CLASS = "com.wcow.platform.common.util.RedisUtil";
+
+  /** Jackson 统一配置所在包名。 */
+  private static final String SERIALIZATION_PACKAGE = "com.wcow.platform.common.serialization";
+
+  /** JWT 专用 JSON 配置类全限定名，保持令牌声明数值格式。 */
+  private static final String JWT_UTIL_CLASS = "com.wcow.platform.feature.auth.JwtUtil";
+
+  /** Jackson ObjectMapper 全限定名。 */
+  private static final String OBJECT_MAPPER = "tools.jackson.databind.ObjectMapper";
+
   /** 校验各模块包之间的依赖方向符合约定。 */
   @Test
   void moduleDependenciesFollowAllowedDirections() {
@@ -241,6 +262,67 @@ class ArchitectureTest {
     noStringWrapperConstructionRule.check(classes);
     noStringWrapperFactoryRule.check(classes);
     noStringSqlFragmentRule.check(classes);
+  }
+
+  /** 校验 Redis 访问统一经 RedisUtil，JSON 配置仅允许集中在 JsonSerializer 与 JwtUtil。 */
+  @Test
+  void redisAndJsonConfigurationAreRestricted() {
+    JavaClasses classes =
+        new ClassFileImporter()
+            .withImportOption(new ImportOption.DoNotIncludeTests())
+            .importPackages("com.wcow.platform");
+    Assertions.assertFalse(classes.isEmpty());
+
+    // 12. 除 common.util.RedisUtil 外，生产包禁止依赖 Redis 客户端（含 Reactive 模板）
+    DescribedPredicate<JavaClass> redisClientAllowedSource =
+        DescribedPredicate.describe(
+            "are RedisUtil", javaClass -> REDIS_UTIL_CLASS.equals(javaClass.getName()));
+    ArchRule redisClientRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform..")
+            .and(DescribedPredicate.not(redisClientAllowedSource))
+            .should()
+            .dependOnClassesThat(
+                DescribedPredicate.describe(
+                    "are Redis client types",
+                    javaClass -> REDIS_CLIENT_TYPES.contains(javaClass.getName())));
+
+    // 13. JsonMapper.builder()、new JsonMapper(、new ObjectMapper( 仅允许出现在
+    // common.serialization 与 JwtUtil
+    DescribedPredicate<JavaClass> jacksonConfigAllowedSource =
+        DescribedPredicate.describe(
+            "are allowed to configure Jackson",
+            javaClass ->
+                SERIALIZATION_PACKAGE.equals(javaClass.getPackageName())
+                    || javaClass.getPackageName().startsWith(SERIALIZATION_PACKAGE + ".")
+                    || JWT_UTIL_CLASS.equals(javaClass.getName()));
+    ArchRule jsonMapperBuilderRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform..")
+            .and(DescribedPredicate.not(jacksonConfigAllowedSource))
+            .should()
+            .callMethodWhere(
+                DescribedPredicate.<JavaMethodCall>describe(
+                    "calls JsonMapper.builder()",
+                    call ->
+                        call.getTargetOwner().isAssignableTo(OBJECT_MAPPER)
+                            && "builder".equals(call.getName())));
+    ArchRule jsonMapperConstructorRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform..")
+            .and(DescribedPredicate.not(jacksonConfigAllowedSource))
+            .should()
+            .callConstructorWhere(
+                DescribedPredicate.<JavaConstructorCall>describe(
+                    "constructs JsonMapper or ObjectMapper",
+                    call -> call.getTargetOwner().isAssignableTo(OBJECT_MAPPER)));
+
+    redisClientRule.check(classes);
+    jsonMapperBuilderRule.check(classes);
+    jsonMapperConstructorRule.check(classes);
   }
 
   /**

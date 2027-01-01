@@ -2,6 +2,7 @@ package com.wcow.platform.feature.auth;
 
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.auth.dto.TokenPairDto;
 import java.time.Duration;
 import java.time.Instant;
@@ -12,9 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@link SessionService} 的单元测试。
@@ -38,29 +36,23 @@ class SessionServiceTest {
   /** JWT 工具。 */
   private JwtUtil jwtUtil;
 
-  /** Redis 模板 mock。 */
-  private StringRedisTemplate redisTemplate;
-
-  /** Redis 字符串操作 mock。 */
-  private ValueOperations<String, String> valueOperations;
+  /** Redis 工具 mock。 */
+  private RedisUtil redisUtil;
 
   /** 被测会话服务。 */
   private SessionService sessionService;
 
   /** 初始化公共测试依赖。 */
   @BeforeEach
-  @SuppressWarnings("unchecked")
   void setUp() {
     properties = new JwtProperties();
     properties.getAccess().setSecret(ACCESS_SECRET);
     properties.getAccess().setTtl(3600);
     properties.getRefresh().setSecret(REFRESH_SECRET);
     properties.getRefresh().setTtl(604800);
-    jwtUtil = new JwtUtil(properties, JsonMapper.builder().build());
-    redisTemplate = Mockito.mock(StringRedisTemplate.class);
-    valueOperations = Mockito.mock(ValueOperations.class);
-    Mockito.when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-    sessionService = new SessionService(jwtUtil, properties, redisTemplate);
+    jwtUtil = new JwtUtil(properties);
+    redisUtil = Mockito.mock(RedisUtil.class);
+    sessionService = new SessionService(jwtUtil, properties, redisUtil);
   }
 
   /**
@@ -100,9 +92,9 @@ class SessionServiceTest {
             .map(component -> component.getName())
             .toList());
     ArgumentCaptor<String> valueCaptor = ArgumentCaptor.forClass(String.class);
-    Mockito.verify(valueOperations)
+    Mockito.verify(redisUtil)
         .set(
-            Mockito.eq("wcow:session:ver:7"),
+            Mockito.eq("wcow:session:7"),
             valueCaptor.capture(),
             Mockito.eq(Duration.ofSeconds(604800)));
     long version = Long.parseLong(valueCaptor.getValue());
@@ -117,7 +109,7 @@ class SessionServiceTest {
   @Test
   void authRejectsVersionMismatch() {
     String accessToken = token(ACCESS_SECRET, 3600, 99);
-    Mockito.when(valueOperations.get("wcow:session:ver:7")).thenReturn("1");
+    Mockito.when(redisUtil.get("wcow:session:7")).thenReturn("1");
     assertExpired(() -> sessionService.auth(accessToken).block(), "登录过期");
   }
 
@@ -125,7 +117,7 @@ class SessionServiceTest {
   @Test
   void authRejectsMissingSession() {
     String accessToken = token(ACCESS_SECRET, 3600, 1);
-    Mockito.when(valueOperations.get("wcow:session:ver:7")).thenReturn(null);
+    Mockito.when(redisUtil.get("wcow:session:7")).thenReturn(null);
     assertExpired(() -> sessionService.auth(accessToken).block(), "登录过期");
   }
 
@@ -134,25 +126,25 @@ class SessionServiceTest {
   void refreshRotatesVersionAndWritesReplay() {
     String oldAccess = token(ACCESS_SECRET, 3600, 1);
     String oldRefresh = token(REFRESH_SECRET, 604800, 1);
-    Mockito.when(valueOperations.get("wcow:session:ver:7")).thenReturn("1");
+    Mockito.when(redisUtil.get("wcow:session:7")).thenReturn("1");
     TokenPairDto pair = sessionService.refresh(oldRefresh).block();
     Assertions.assertNotNull(pair);
     ArgumentCaptor<String> versionCaptor = ArgumentCaptor.forClass(String.class);
-    Mockito.verify(valueOperations)
+    Mockito.verify(redisUtil)
         .set(
-            Mockito.eq("wcow:session:ver:7"),
+            Mockito.eq("wcow:session:7"),
             versionCaptor.capture(),
             Mockito.eq(Duration.ofSeconds(604800)));
     long newVersion = Long.parseLong(versionCaptor.getValue());
     Assertions.assertNotEquals(1, newVersion);
-    Mockito.verify(valueOperations)
+    Mockito.verify(redisUtil)
         .set(
             Mockito.eq("wcow:session:replay:7:1"),
             Mockito.eq(Long.toString(newVersion)),
             Mockito.eq(Duration.ofSeconds(10)));
     JwtUtil.Payload newAccess = jwtUtil.decode(pair.accessToken(), ACCESS_SECRET);
     Assertions.assertEquals(newVersion, newAccess.ver());
-    Mockito.when(valueOperations.get("wcow:session:ver:7")).thenReturn(Long.toString(newVersion));
+    Mockito.when(redisUtil.get("wcow:session:7")).thenReturn(Long.toString(newVersion));
     assertExpired(() -> sessionService.auth(oldAccess).block(), "登录过期");
   }
 
@@ -160,8 +152,8 @@ class SessionServiceTest {
   @Test
   void refreshReplayHitReturnsCurrentVersionTokens() {
     String oldRefresh = token(REFRESH_SECRET, 604800, 1);
-    Mockito.when(valueOperations.get("wcow:session:ver:7")).thenReturn("500");
-    Mockito.when(valueOperations.get("wcow:session:replay:7:1")).thenReturn("500");
+    Mockito.when(redisUtil.get("wcow:session:7")).thenReturn("500");
+    Mockito.when(redisUtil.get("wcow:session:replay:7:1")).thenReturn("500");
     TokenPairDto first = sessionService.refresh(oldRefresh).block();
     TokenPairDto second = sessionService.refresh(oldRefresh).block();
     Assertions.assertNotNull(first);
@@ -175,8 +167,8 @@ class SessionServiceTest {
   @Test
   void refreshWithoutReplayIsRejected() {
     String oldRefresh = token(REFRESH_SECRET, 604800, 1);
-    Mockito.when(valueOperations.get("wcow:session:ver:7")).thenReturn("500");
-    Mockito.when(valueOperations.get("wcow:session:replay:7:1")).thenReturn(null);
+    Mockito.when(redisUtil.get("wcow:session:7")).thenReturn("500");
+    Mockito.when(redisUtil.get("wcow:session:replay:7:1")).thenReturn(null);
     assertExpired(() -> sessionService.refresh(oldRefresh).block(), "登录过期");
   }
 
@@ -187,16 +179,16 @@ class SessionServiceTest {
     String refreshToken = token(REFRESH_SECRET, 604800, 1);
     sessionService.logout(null, accessToken).block();
     ArgumentCaptor<String> versionCaptor = ArgumentCaptor.forClass(String.class);
-    Mockito.verify(valueOperations)
+    Mockito.verify(redisUtil)
         .set(
-            Mockito.eq("wcow:session:ver:7"),
+            Mockito.eq("wcow:session:7"),
             versionCaptor.capture(),
             Mockito.eq(Duration.ofSeconds(604800)));
     String newVersion = versionCaptor.getValue();
     Assertions.assertNotEquals("1", newVersion);
-    Mockito.when(valueOperations.get("wcow:session:ver:7")).thenReturn(newVersion);
+    Mockito.when(redisUtil.get("wcow:session:7")).thenReturn(newVersion);
     assertExpired(() -> sessionService.auth(accessToken).block(), "登录过期");
-    Mockito.when(valueOperations.get("wcow:session:replay:7:1")).thenReturn(null);
+    Mockito.when(redisUtil.get("wcow:session:replay:7:1")).thenReturn(null);
     assertExpired(() -> sessionService.refresh(refreshToken).block(), "登录过期");
   }
 
@@ -206,14 +198,14 @@ class SessionServiceTest {
     TokenPairDto first = sessionService.generate(USER_ID).block();
     ArgumentCaptor<String> versionCaptor = ArgumentCaptor.forClass(String.class);
     sessionService.generate(USER_ID).block();
-    Mockito.verify(valueOperations, Mockito.times(2))
+    Mockito.verify(redisUtil, Mockito.times(2))
         .set(
-            Mockito.eq("wcow:session:ver:7"),
+            Mockito.eq("wcow:session:7"),
             versionCaptor.capture(),
             Mockito.eq(Duration.ofSeconds(604800)));
     List<String> versions = versionCaptor.getAllValues();
     Assertions.assertNotEquals(versions.get(0), versions.get(1));
-    Mockito.when(valueOperations.get("wcow:session:ver:7")).thenReturn(versions.get(1));
+    Mockito.when(redisUtil.get("wcow:session:7")).thenReturn(versions.get(1));
     Assertions.assertNotNull(first);
     assertExpired(() -> sessionService.auth(first.accessToken()).block(), "登录过期");
   }

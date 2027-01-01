@@ -11,7 +11,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * JWT 编解码工具，固定使用 HS256。
@@ -20,7 +20,8 @@ import tools.jackson.databind.ObjectMapper;
  * 解码顺序固定为「三段结构 → JSON 反序列化 → 算法白名单 → 常量时间签名比较 → 过期时间」， 任何结构、算法或签名问题都返回 401「未登录」；结构与签名合法但已过期返回
  * 401「登录过期」。
  *
- * <p>会话是否仍然有效（登出 / 重新登录 / 刷新）由 {@link SessionService} 结合 Redis 版本号判定，本类只负责令牌真伪与有效期。
+ * <p>会话是否仍然有效（登出 / 重新登录 / 刷新）由 {@link SessionService} 结合 Redis 版本号判定，本类只负责令牌真伪与有效期。 令牌载荷使用专用
+ * JsonMapper，避免全局 Long 字符串化规则改变 iat、exp、ver 的数值格式。
  */
 @Component
 public class JwtUtil {
@@ -43,18 +44,16 @@ public class JwtUtil {
   /** base64url 解码器，与编码器配套。 */
   private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
 
-  /** 全局 Jackson ObjectMapper，与网关共用容器内唯一 Bean。 */
-  private final ObjectMapper objectMapper;
+  /** JWT 专用 JsonMapper，独立于全局配置，保证 iat、exp、ver 等声明保持 JSON 数值。 */
+  private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
   /**
    * 构造 JWT 工具并在启动期校验两套密钥强度。
    *
    * @param properties JWT 配置属性
-   * @param objectMapper 全局 ObjectMapper
    * @throws IllegalStateException 任一密钥缺失或不足 32 字节
    */
-  public JwtUtil(JwtProperties properties, ObjectMapper objectMapper) {
-    this.objectMapper = objectMapper;
+  public JwtUtil(JwtProperties properties) {
     requireSecret(properties.getAccess().getSecret());
     requireSecret(properties.getRefresh().getSecret());
   }
@@ -120,8 +119,8 @@ public class JwtUtil {
     Payload payload;
     byte[] signature;
     try {
-      header = objectMapper.readValue(DECODER.decode(parts[0]), Header.class);
-      payload = objectMapper.readValue(DECODER.decode(parts[1]), Payload.class);
+      header = MAPPER.readValue(DECODER.decode(parts[0]), Header.class);
+      payload = MAPPER.readValue(DECODER.decode(parts[1]), Payload.class);
       signature = DECODER.decode(parts[2]);
     } catch (RuntimeException exception) {
       // base64url 解码或 JSON 反序列化失败统一按非法令牌处理
@@ -149,7 +148,7 @@ public class JwtUtil {
    * @return base64url 编码后的字符串
    */
   private String segment(Object value) {
-    return ENCODER.encodeToString(objectMapper.writeValueAsBytes(value));
+    return ENCODER.encodeToString(MAPPER.writeValueAsBytes(value));
   }
 
   /**

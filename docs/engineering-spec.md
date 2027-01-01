@@ -114,6 +114,7 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 - JWT 密钥放 `infra/secrets/jwt.env`（两行 `JWT_ACCESS_SECRET`、`JWT_REFRESH_SECRET`，由 `openssl rand -base64 48` 生成，48 字节 ≥ 32 字节下限），由 `platform-app` 通过 `env_file` 读取；CI 的 `compose-smoke` job 与本地脚本在文件缺失时自动生成，已存在时不覆盖。
 - 监测输出只写入 `temp/ci/<run_id>/`（`summary.json`、`summary.md`、失败 job 日志），程序只写不读；`temp/` 仅存放一次性内容。
 - 推送触发由 `.githooks/pre-push` 后台启动 watcher，启用方式：`git config core.hooksPath .githooks`。
+- 契约暂存时由 `.githooks/pre-commit` 执行 `wcow-tools apifox check`，未同步或校验失败时拦截提交。
 
 ## 8. 依赖与版本规则
 

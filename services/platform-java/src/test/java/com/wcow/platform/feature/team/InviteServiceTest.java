@@ -2,6 +2,7 @@ package com.wcow.platform.feature.team;
 
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.team.dto.InvitationCreateDto;
 import com.wcow.platform.feature.team.dto.InvitationDto;
 import com.wcow.platform.feature.team.dto.TeamMembershipCreateDto;
@@ -15,8 +16,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 
 /**
  * {@link InviteService} 的单元测试。
@@ -34,26 +33,20 @@ class InviteServiceTest {
   /** 团队成员 Mapper mock。 */
   private TeamMemberMapper teamMemberMapper;
 
-  /** Redis 模板 mock。 */
-  private StringRedisTemplate redisTemplate;
-
-  /** Redis 字符串操作 mock。 */
-  private ValueOperations<String, String> valueOperations;
+  /** Redis 工具 mock。 */
+  private RedisUtil redisUtil;
 
   /** 被测邀请服务。 */
   private InviteService inviteService;
 
   /** 初始化公共测试依赖。 */
   @BeforeEach
-  @SuppressWarnings("unchecked")
   void setUp() {
     teamService = Mockito.mock(TeamService.class);
     teamMapper = Mockito.mock(TeamMapper.class);
     teamMemberMapper = Mockito.mock(TeamMemberMapper.class);
-    redisTemplate = Mockito.mock(StringRedisTemplate.class);
-    valueOperations = Mockito.mock(ValueOperations.class);
-    Mockito.when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-    inviteService = new InviteService(teamService, teamMapper, teamMemberMapper, redisTemplate);
+    redisUtil = Mockito.mock(RedisUtil.class);
+    inviteService = new InviteService(teamService, teamMapper, teamMemberMapper, redisUtil);
   }
 
   /**
@@ -79,7 +72,7 @@ class InviteServiceTest {
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
     Mockito.when(teamService.isCreator(1L, 1L)).thenReturn(true);
     Mockito.when(
-            valueOperations.setIfAbsent(
+            redisUtil.setIfAbsent(
                 Mockito.anyString(), Mockito.eq("1"), Mockito.eq(Duration.ofSeconds(86400))))
         .thenReturn(true);
     InvitationDto invitation = inviteService.create(1L, 1L, new InvitationCreateDto(null));
@@ -90,7 +83,7 @@ class InviteServiceTest {
         List.of("code", "expiresAt"),
         Arrays.stream(InvitationDto.class.getRecordComponents()).map(c -> c.getName()).toList());
     ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-    Mockito.verify(valueOperations)
+    Mockito.verify(redisUtil)
         .setIfAbsent(keyCaptor.capture(), Mockito.eq("1"), Mockito.eq(Duration.ofSeconds(86400)));
     Assertions.assertEquals("wcow:invite:" + invitation.code(), keyCaptor.getValue());
   }
@@ -98,7 +91,7 @@ class InviteServiceTest {
   /** I2：使用不存在的邀请码返回 404。 */
   @Test
   void joinWithUnknownCodeReturnsNotFound() {
-    Mockito.when(valueOperations.get("wcow:invite:ABCDEFGH")).thenReturn(null);
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn(null);
     PlatformException exception =
         Assertions.assertThrows(
             PlatformException.class,
@@ -109,7 +102,7 @@ class InviteServiceTest {
   /** I3：创建者加入自己团队返回 409。 */
   @Test
   void creatorCannotJoinOwnTeam() {
-    Mockito.when(valueOperations.get("wcow:invite:ABCDEFGH")).thenReturn("1");
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn("1");
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
     PlatformException exception =
         Assertions.assertThrows(
@@ -121,7 +114,7 @@ class InviteServiceTest {
   /** I4：已是成员重复加入返回 409。 */
   @Test
   void existingMemberCannotJoinAgain() {
-    Mockito.when(valueOperations.get("wcow:invite:ABCDEFGH")).thenReturn("1");
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn("1");
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
     Mockito.when(teamMemberMapper.selectCount(Mockito.any())).thenReturn(1L);
     PlatformException exception =
@@ -134,7 +127,7 @@ class InviteServiceTest {
   /** I5：加入成功后邀请码被删除且返回成员关系。 */
   @Test
   void joinSuccessDeletesInviteCode() {
-    Mockito.when(valueOperations.get("wcow:invite:ABCDEFGH")).thenReturn("1");
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn("1");
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
     Mockito.when(teamMemberMapper.selectCount(Mockito.any())).thenReturn(0L);
     Mockito.when(teamMemberMapper.insert(Mockito.any(TeamMemberEntity.class))).thenReturn(1);
@@ -146,7 +139,7 @@ class InviteServiceTest {
         Arrays.stream(TeamMembershipDto.class.getRecordComponents())
             .map(c -> c.getName())
             .toList());
-    Mockito.verify(redisTemplate).delete("wcow:invite:ABCDEFGH");
+    Mockito.verify(redisUtil).delete("wcow:invite:ABCDEFGH");
     Mockito.verify(teamMemberMapper).insert(Mockito.any(TeamMemberEntity.class));
   }
 }

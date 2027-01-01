@@ -20,6 +20,7 @@ scripts/
 .github/workflows/
 └── ci.yml                               # GitHub Actions 工作流：9 个 job
 .githooks/
+├── pre-commit                           # 契约暂存时校验 Apifox 同步状态
 └── pre-push                             # 推送后后台执行 wcow-tools ci-watch
 ```
 
@@ -35,6 +36,7 @@ scripts/
   7. `[7/7]`（仅 `--compose`）Compose 冒烟：缺失时生成 `infra/secrets/openobserve.env`，`up -d --build --wait`，扫描 6 个业务服务启动日志零警告，`smoke-compose`，`down -v`
 - `scripts/ci-local.ps1`：等价逻辑，`$ErrorActionPreference = "Stop"` + `Invoke-Checked` 检查退出码；Compose 段在 `try/finally` 中执行 `down -v`；凭据缺失时用 `[guid]::NewGuid().ToString('N')` 拼接 `Aa1!` 生成密码写入 `infra/secrets/openobserve.env`（已存在不覆盖）。
 - `.github/workflows/ci.yml`：触发条件为 `push` 到 `main`/`dev` 与任意 `pull_request`；9 个 job 见第 6 节；`images` job 仅在 `main` 分支执行，依赖前 7 个校验 job 全部通过。
+- `.githooks/pre-commit`：暂存区包含 `contracts/http/openapi.yaml` 时执行 `wcow-tools apifox check`，存在差异或校验失败时拦截提交并提示先执行 `apifox sync`。
 - `.githooks/pre-push`：校验标准输出/标准错误是否为交互终端（或环境变量 `WCOW_MANUAL_PUSH=1`），非交互环境拒绝推送；通过后读取推送引用与 `local_sha`（删除分支跳过），在仓库根目录后台 `nohup uv run --package wcow-repo-tools wcow-tools ci-watch --sha <sha> >> temp/ci/pre-push.log 2>&1 &`，不阻塞 push 返回。
 
 ## 4. 配置项与环境变量

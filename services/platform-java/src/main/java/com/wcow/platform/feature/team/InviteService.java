@@ -3,6 +3,7 @@ package com.wcow.platform.feature.team;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.team.dto.InvitationCreateDto;
 import com.wcow.platform.feature.team.dto.InvitationDto;
 import com.wcow.platform.feature.team.dto.TeamMembershipCreateDto;
@@ -12,7 +13,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 /**
@@ -54,8 +54,8 @@ public class InviteService {
   /** 团队成员数据访问接口。 */
   private final TeamMemberMapper teamMemberMapper;
 
-  /** Redis 字符串操作模板。 */
-  private final StringRedisTemplate redisTemplate;
+  /** Redis 访问工具。 */
+  private final RedisUtil redisUtil;
 
   /**
    * 构造邀请码服务。
@@ -63,17 +63,17 @@ public class InviteService {
    * @param teamService 团队服务
    * @param teamMapper 团队数据访问接口
    * @param teamMemberMapper 团队成员数据访问接口
-   * @param redisTemplate Redis 字符串操作模板
+   * @param redisUtil Redis 访问工具
    */
   public InviteService(
       TeamService teamService,
       TeamMapper teamMapper,
       TeamMemberMapper teamMemberMapper,
-      StringRedisTemplate redisTemplate) {
+      RedisUtil redisUtil) {
     this.teamService = teamService;
     this.teamMapper = teamMapper;
     this.teamMemberMapper = teamMemberMapper;
-    this.redisTemplate = redisTemplate;
+    this.redisUtil = redisUtil;
   }
 
   /**
@@ -100,11 +100,10 @@ public class InviteService {
     long expiresEpoch = Instant.now().plusSeconds(ttlSeconds).getEpochSecond();
     for (int attempt = 0; attempt < 3; attempt++) {
       String code = generateCode();
-      Boolean written =
-          redisTemplate
-              .opsForValue()
-              .setIfAbsent(inviteKey(code), Long.toString(teamId), Duration.ofSeconds(ttlSeconds));
-      if (Boolean.TRUE.equals(written)) {
+      boolean written =
+          redisUtil.setIfAbsent(
+              inviteKey(code), Long.toString(teamId), Duration.ofSeconds(ttlSeconds));
+      if (written) {
         return new InvitationDto(code, Instant.ofEpochSecond(expiresEpoch).toString());
       }
     }
@@ -120,7 +119,7 @@ public class InviteService {
    */
   public TeamMembershipDto join(long userId, TeamMembershipCreateDto request) {
     String key = inviteKey(request.code());
-    String teamIdValue = redisTemplate.opsForValue().get(key);
+    String teamIdValue = redisUtil.get(key);
     if (teamIdValue == null) {
       throw new PlatformException(ErrorCode.NOT_FOUND, "邀请码不存在或已过期");
     }
@@ -150,7 +149,7 @@ public class InviteService {
       // 并发重复加入触发联合主键冲突统一映射为 409
       throw new PlatformException(ErrorCode.CONFLICT, "已是团队成员");
     }
-    redisTemplate.delete(key);
+    redisUtil.delete(key);
     return new TeamMembershipDto(String.valueOf(teamId), String.valueOf(userId));
   }
 
