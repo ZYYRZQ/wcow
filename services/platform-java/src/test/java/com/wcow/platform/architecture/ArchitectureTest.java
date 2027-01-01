@@ -8,14 +8,17 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition;
 import java.util.List;
+import java.util.concurrent.Callable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Mono;
 
 /**
  * 模块依赖方向架构测试。
  *
  * <p>使用 ArchUnit 校验 com.wcow.platform 下生产代码的依赖方向：common/config 不依赖 feature 与 gateway，feature
- * 模块之间仅允许依赖对方 api 包，gateway/web/logging 不依赖 feature 与 config，feature api 接口均存在实现类。
+ * 模块之间仅允许依赖对方 api 包，gateway/web/logging 不依赖 feature 与 config，feature api 接口均存在实现类，feature 包不直接调用
+ * {@code Mono.fromCallable} 与 {@code Mono.fromRunnable}。
  */
 class ArchitectureTest {
 
@@ -116,6 +119,33 @@ class ArchitectureTest {
     webAndLoggingRule.check(classes);
   }
 
+  /** 校验 feature 包不直接调用 Mono.fromCallable 与 Mono.fromRunnable，阻塞调用统一经 RespUtil 包装。 */
+  @Test
+  void featureControllersUseRespUtilForBlockingCalls() {
+    JavaClasses classes =
+        new ClassFileImporter()
+            .withImportOption(new ImportOption.DoNotIncludeTests())
+            .importPackages("com.wcow.platform");
+    Assertions.assertFalse(classes.isEmpty());
+
+    // 11. feature 包禁止直接调用 Mono.fromCallable 与 Mono.fromRunnable，必须经 common.util.RespUtil 包装
+    ArchRule featureCallableRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform.feature..")
+            .should()
+            .callMethod(Mono.class, "fromCallable", Callable.class);
+    ArchRule featureRunnableRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform.feature..")
+            .should()
+            .callMethod(Mono.class, "fromRunnable", Runnable.class);
+
+    featureCallableRule.check(classes);
+    featureRunnableRule.check(classes);
+  }
+
   /** 校验 feature 各模块 api 包内接口均存在生产实现类。 */
   @Test
   void apiInterfacesHaveImplementations() {
@@ -127,8 +157,10 @@ class ArchitectureTest {
     List<JavaClass> apiInterfaces =
         classes.stream()
             .filter(JavaClass::isInterface)
-            .filter(item ->
-                item.getPackageName().matches("com\\.wcow\\.platform\\.feature\\.[^.]+(\\.api)"))
+            .filter(
+                item ->
+                    item.getPackageName()
+                        .matches("com\\.wcow\\.platform\\.feature\\.[^.]+(\\.api)"))
             .toList();
     Assertions.assertFalse(apiInterfaces.isEmpty());
     for (JavaClass apiInterface : apiInterfaces) {

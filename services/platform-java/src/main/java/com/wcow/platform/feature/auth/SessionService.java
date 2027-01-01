@@ -2,6 +2,7 @@ package com.wcow.platform.feature.auth;
 
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.util.RespUtil;
 import com.wcow.platform.feature.auth.dto.TokenPairDto;
 import java.time.Duration;
 import java.time.Instant;
@@ -10,7 +11,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 
 /**
  * 单账号单点会话服务。
@@ -72,8 +72,7 @@ public class SessionService {
    * @return 新签发的令牌对
    */
   public Mono<TokenPairDto> generate(long userId) {
-    return Mono.fromCallable(() -> generateBlocking(userId))
-        .subscribeOn(Schedulers.boundedElastic());
+    return RespUtil.call(() -> generateBlocking(userId));
   }
 
   /**
@@ -83,7 +82,7 @@ public class SessionService {
    * @return 校验通过的用户 id
    */
   public Mono<Long> auth(String token) {
-    return Mono.fromCallable(() -> authBlocking(token)).subscribeOn(Schedulers.boundedElastic());
+    return RespUtil.call(() -> authBlocking(token));
   }
 
   /**
@@ -93,8 +92,7 @@ public class SessionService {
    * @return 新签发的令牌对；并发重复刷新时幂等返回当前版本令牌
    */
   public Mono<TokenPairDto> refresh(String refreshToken) {
-    return Mono.fromCallable(() -> refreshBlocking(refreshToken))
-        .subscribeOn(Schedulers.boundedElastic());
+    return RespUtil.call(() -> refreshBlocking(refreshToken));
   }
 
   /**
@@ -105,13 +103,7 @@ public class SessionService {
    * @return 完成后信号
    */
   public Mono<Void> logout(String refreshToken, String accessToken) {
-    return Mono.fromCallable(
-            () -> {
-              logoutBlocking(refreshToken, accessToken);
-              return Boolean.TRUE;
-            })
-        .subscribeOn(Schedulers.boundedElastic())
-        .then();
+    return RespUtil.run(() -> logoutBlocking(refreshToken, accessToken));
   }
 
   /**

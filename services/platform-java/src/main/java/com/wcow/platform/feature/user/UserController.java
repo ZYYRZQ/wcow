@@ -1,7 +1,7 @@
 package com.wcow.platform.feature.user;
 
+import com.wcow.platform.common.util.RespUtil;
 import com.wcow.platform.feature.user.dto.UserCreateDto;
-import com.wcow.platform.feature.user.dto.UserDto;
 import jakarta.validation.Valid;
 import java.net.URI;
 import org.springframework.http.ResponseEntity;
@@ -10,12 +10,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 
 /**
  * 用户控制器。
  *
- * <p>提供免登录注册端点，阻塞的 BCrypt 计算与数据库写入统一在 boundedElastic 线程执行。
+ * <p>提供免登录注册端点，阻塞的 BCrypt 计算与数据库写入经 {@link RespUtil} 统一在 boundedElastic 线程执行。
  */
 @RestController
 @RequestMapping("/users")
@@ -37,12 +36,12 @@ public class UserController {
    * 注册用户。
    *
    * @param request 注册请求体
-   * @return 201 与 Location 响应头及新用户载体
+   * @return 201 与 Location 响应头，无响应体
    */
   @PostMapping
-  public Mono<ResponseEntity<UserDto>> create(@Valid @RequestBody UserCreateDto request) {
-    return Mono.fromCallable(() -> userService.create(request))
-        .subscribeOn(Schedulers.boundedElastic())
-        .map(user -> ResponseEntity.created(URI.create("/api/users/" + user.id())).body(user));
+  public Mono<ResponseEntity<Void>> create(@Valid @RequestBody UserCreateDto request) {
+    return RespUtil.created(
+        RespUtil.call(() -> userService.create(request)),
+        user -> URI.create("/api/users/" + user.id()));
   }
 }

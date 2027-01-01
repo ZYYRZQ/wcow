@@ -9,7 +9,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 /**
  * {@link UserController} 的单元测试。
  *
- * <p>验证注册请求体注解校验边界，displayName 超过 20 字符与密码不足 8 位均返回 400 INVALID_ARGUMENT。
+ * <p>验证注册请求体注解校验边界，displayName 超过 20 字符与密码不足 8 位均返回 400 与仅含 message 的错误响应，注册成功返回 201 与 Location
+ * 响应头且无响应体。
  */
 class UserControllerTest {
 
@@ -25,7 +26,7 @@ class UserControllerTest {
         .build();
   }
 
-  /** R2：displayName 21 字符返回 400。 */
+  /** T8：displayName 21 字符返回 400 与参数非法消息。 */
   @Test
   void displayNameTooLongReturnsBadRequest() {
     UserService service = Mockito.mock(UserService.class);
@@ -40,9 +41,11 @@ class UserControllerTest {
         .exchange()
         .expectStatus()
         .isBadRequest()
+        .expectHeader()
+        .contentType(MediaType.APPLICATION_JSON)
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("INVALID_ARGUMENT");
+        .jsonPath("$.message")
+        .isEqualTo("参数非法");
     Mockito.verifyNoInteractions(service);
   }
 
@@ -59,12 +62,12 @@ class UserControllerTest {
         .expectStatus()
         .isBadRequest()
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("INVALID_ARGUMENT");
+        .jsonPath("$.message")
+        .isEqualTo("参数非法");
     Mockito.verifyNoInteractions(service);
   }
 
-  /** 注册成功返回 201 与 Location 响应头。 */
+  /** T9：注册成功返回 201、Location 响应头与空响应体。 */
   @Test
   void createReturnsCreatedWithLocation() {
     UserService service = Mockito.mock(UserService.class);
@@ -83,7 +86,6 @@ class UserControllerTest {
         .expectHeader()
         .valueEquals("Location", "/api/users/8")
         .expectBody()
-        .jsonPath("$.id")
-        .isEqualTo("8");
+        .isEmpty();
   }
 }

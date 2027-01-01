@@ -122,8 +122,14 @@ ALLOWED_SINGLETON_SEGMENTS = {"current", "health"}
 # MCP 错误响应必须引用的公共错误 schema 相对路径后缀
 ERROR_SCHEMA_SUFFIX = "common/error.schema.json"
 
-# HTTP 错误响应必须引用的 problem schema 相对路径后缀
-PROBLEM_SCHEMA_SUFFIX = "common/problem.schema.json"
+# HTTP 错误响应必须引用的错误消息 schema 相对路径后缀
+ERROR_MESSAGE_SCHEMA_SUFFIX = "common/error-message.schema.json"
+
+# POST 创建类操作允许返回 201/202 响应体的 operationId 白名单
+POST_BODY_ALLOWED_OPERATION_IDS = {"createSession", "createInvitation"}
+
+# PATCH 操作允许返回 200 响应体的 operationId 白名单
+PATCH_BODY_ALLOWED_OPERATION_IDS = {"refreshCurrentSession"}
 
 # PATCH 局部更新唯一允许的请求体媒体类型
 MERGE_PATCH_MEDIA_TYPE = "application/merge-patch+json"
@@ -248,6 +254,19 @@ def _resolve_response(openapi: dict[str, Any], response: Any) -> Any:
     return response
 
 
+def _declares_content(openapi: dict[str, Any], response: Any) -> bool:
+    """判断响应是否声明了响应体 content。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象，用于解析响应 ``$ref``。
+        response: 响应定义，可能是内联对象或 ``$ref`` 引用。
+    返回：
+        响应解析后存在非空 content 映射时返回 True。
+    """
+    resolved = _resolve_response(openapi, response)
+    return isinstance(resolved, dict) and bool(resolved.get("content"))
+
+
 def _check_error_responses(
     openapi: dict[str, Any],
     path: str,
@@ -255,7 +274,7 @@ def _check_error_responses(
     responses: dict[str, Any],
     suffix: str,
 ) -> list[str]:
-    """校验 4xx 与 5xx 响应是否引用指定错误 schema。
+    """校验 4xx 与 5xx 响应是否引用指定错误 schema 且媒体类型为 application/json。
 
     参数：
         openapi: 完整的 OpenAPI 文档对象，用于解析响应 ``$ref``。
@@ -264,7 +283,7 @@ def _check_error_responses(
         responses: 操作的 responses 对象。
         suffix: 必须引用的错误 schema 相对路径后缀。
     返回：
-        错误响应引用不符合要求时产生的错误消息列表。
+        错误响应引用或媒体类型不符合要求时产生的错误消息列表。
     """
     errors: list[str] = []
     for key in sorted(str(k) for k in responses):
@@ -274,6 +293,15 @@ def _check_error_responses(
         refs = _response_schema_refs(openapi, responses.get(key))
         if not any(_is_error_schema_ref(ref, suffix) for ref in refs):
             errors.append(f"paths {path} {method} {key}: response must reference {suffix}")
+        # 错误响应体媒体类型仅允许 application/json
+        response = _resolve_response(openapi, responses.get(key))
+        content = response.get("content") if isinstance(response, dict) else None
+        if isinstance(content, dict):
+            for media_type in sorted(str(media) for media in content):
+                if media_type != "application/json":
+                    errors.append(
+                        f"paths {path} {method} {key}: error response media type must be application/json"
+                    )
     return errors
 
 
@@ -418,7 +446,10 @@ def _check_path(path: str) -> list[str]:
 def _check_operation(
     openapi: dict[str, Any], path: str, method: str, operation: dict[str, Any]
 ) -> list[str]:
-    """校验单个 HTTP 操作的状态码、请求体与错误响应约定。
+    """校验单个 HTTP 操作的状态码、请求体与响应体约定。
+
+    覆盖鉴权参数、GET 请求体与详情缓存、PATCH 请求体媒体类型与 2xx 仅允许 204、
+    DELETE 2xx 不返回响应体、POST 201/202 响应体白名单以及 4xx/5xx 错误响应约定。
 
     参数：
         openapi: 完整的 OpenAPI 文档对象，用于解析响应 ``$ref``。
@@ -447,12 +478,19 @@ def _check_operation(
         errors.append(f"paths {path} get: requestBody is not allowed")
     if method == "get" and _is_detail_path(path):
         errors.extend(_check_detail_get_cache(openapi, path, responses))
+    operation_id = str(operation.get("operationId") or "")
     if method == "patch":
         content = _request_body_content(openapi, operation)
         if set(content.keys()) != {MERGE_PATCH_MEDIA_TYPE}:
             errors.append(
                 f"paths {path} patch: requestBody media type must be {MERGE_PATCH_MEDIA_TYPE}"
             )
+        # 局部更新成功响应仅允许 204，且 204 不得声明响应体；刷新令牌等白名单操作除外
+        for status_code in sorted(key for key in keys if key.startswith("2")):
+            if status_code != "204" and operation_id not in PATCH_BODY_ALLOWED_OPERATION_IDS:
+                errors.append(f"paths {path} patch: 2xx response must be 204")
+            if status_code == "204" and _declares_content(openapi, responses.get(status_code)):
+                errors.append(f"paths {path} patch: 204 response must not declare content")
     if method == "post":
         # 携带 Idempotency-Key 的创建类 POST 必须声明 422 幂等冲突响应
         if _has_idempotency_key(openapi, operation) and "422" not in keys:
@@ -473,11 +511,22 @@ def _check_operation(
                         has_location = True
             if not has_location:
                 errors.append(f"paths {path} post: 201/202 response must declare Location header")
+            # 除白名单操作外，201 与 202 响应不得声明响应体
+            if operation_id not in POST_BODY_ALLOWED_OPERATION_IDS:
+                for status_code in created:
+                    if _declares_content(openapi, responses.get(status_code)):
+                        errors.append(
+                            f"paths {path} post: 201/202 response must not declare content"
+                        )
     if method == "delete":
         if "204" not in keys and "202" not in keys:
             errors.append(f"paths {path} delete: must declare 204 or 202 response")
+        # DELETE 的 2xx 响应不得声明响应体
+        for status_code in sorted(key for key in keys if key.startswith("2")):
+            if _declares_content(openapi, responses.get(status_code)):
+                errors.append(f"paths {path} delete: 2xx response must not declare content")
     errors.extend(
-        _check_error_responses(openapi, path, method, responses, PROBLEM_SCHEMA_SUFFIX)
+        _check_error_responses(openapi, path, method, responses, ERROR_MESSAGE_SCHEMA_SUFFIX)
     )
     return errors
 

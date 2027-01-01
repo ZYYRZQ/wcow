@@ -76,27 +76,17 @@ def test_ct04_error_samples_valid() -> None:
         assert list(_validator(schema).iter_errors(sample)) == []
 
 
-def test_ct04b_problem_schema_valid() -> None:
-    schema = _load_schema("common/problem.schema.json")
-    code_enum = set(schema["properties"]["code"]["enum"])
-    assert code_enum == set(ERROR_CODES)
-    sample = {
-        "type": "https://wcow.local/errors/not-found",
-        "title": "NOT_FOUND",
-        "status": 404,
-        "detail": "资源不存在",
-        "instance": "/api/teams/1",
-        "code": "NOT_FOUND",
-        "traceId": "trace-1",
-        "retryable": False,
-        "details": None,
-    }
+def test_ct04b_error_message_schema_valid() -> None:
+    schema = _load_schema("common/error-message.schema.json")
+    assert schema["$id"] == "https://wcow.local/contracts/common/error-message.schema.json"
+    assert schema["type"] == "object"
+    assert schema["required"] == ["message"]
+    assert schema["additionalProperties"] is False
     validator = _validator(schema)
-    assert list(validator.iter_errors(sample)) == []
-    for field in ("type", "title", "status", "detail", "instance"):
-        broken = dict(sample)
-        del broken[field]
-        assert list(validator.iter_errors(broken)), field
+    assert list(validator.iter_errors({"message": "资源不存在"})) == []
+    assert list(validator.iter_errors({})) != []
+    assert list(validator.iter_errors({"message": "资源不存在", "code": "NOT_FOUND"})) != []
+    assert list(validator.iter_errors({"message": ""})) != []
 
 
 def test_ct05_event_samples_valid() -> None:
@@ -162,8 +152,8 @@ def _write_minimal_openapi(tmp_path: Path, folder: Any = None) -> Path:
             "501": {
                 "description": "not implemented",
                 "content": {
-                    "application/problem+json": {
-                        "schema": {"$ref": "../common/problem.schema.json"}
+                    "application/json": {
+                        "schema": {"$ref": "../common/error-message.schema.json"}
                     }
                 },
             },
@@ -267,7 +257,7 @@ def test_ct16_openapi_method_and_response_rules() -> None:
         "content": {"application/json": {"schema": {"type": "object"}}},
     }
     errors = check_openapi_restful(mutated)
-    assert any("404" in error and "problem.schema.json" in error for error in errors)
+    assert any("404" in error and "error-message.schema.json" in error for error in errors)
 
 
 def test_ct18_openapi_problem_contract_rules() -> None:
@@ -301,20 +291,20 @@ def test_ct18_openapi_problem_contract_rules() -> None:
     mutated["paths"]["/api/teams/{teamId}"]["get"]["responses"]["404"] = {
         "description": "wrong schema",
         "content": {
-            "application/problem+json": {
+            "application/json": {
                 "schema": {"$ref": "../common/error.schema.json"}
             }
         },
     }
     errors = check_openapi_restful(mutated)
-    assert any("404" in error and "problem.schema.json" in error for error in errors)
+    assert any("404" in error and "error-message.schema.json" in error for error in errors)
 
     mutated = copy.deepcopy(document)
     mutated["paths"]["/api/mcp/llm"]["post"]["responses"]["400"] = {
         "description": "wrong schema",
         "content": {
-            "application/problem+json": {
-                "schema": {"$ref": "../common/problem.schema.json"}
+            "application/json": {
+                "schema": {"$ref": "../common/error-message.schema.json"}
             }
         },
     }
@@ -322,6 +312,89 @@ def test_ct18_openapi_problem_contract_rules() -> None:
     assert any("/api/mcp/llm post 400" in error and "error.schema.json" in error for error in errors)
 
     assert check_openapi_restful(document) == []
+
+
+def test_ct20_openapi_patch_response_rules() -> None:
+    document = _load_openapi()
+
+    mutated = copy.deepcopy(document)
+    patch = mutated["paths"]["/api/teams/{teamId}"]["patch"]
+    del patch["responses"]["204"]
+    patch["responses"]["200"] = {
+        "description": "team updated",
+        "content": {"application/json": {"schema": {"type": "object"}}},
+    }
+    errors = check_openapi_restful(mutated)
+    assert any("/api/teams/{teamId} patch" in error and "204" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/teams/{teamId}"]["patch"]["responses"]["204"] = {
+        "description": "team updated",
+        "content": {"application/json": {"schema": {"type": "object"}}},
+    }
+    errors = check_openapi_restful(mutated)
+    assert any("/api/teams/{teamId} patch" in error and "content" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/teams/{teamId}"]["patch"]["responses"]["204"] = {
+        "description": "team updated"
+    }
+    assert check_openapi_restful(mutated) == []
+
+
+def test_ct21_openapi_delete_response_rules() -> None:
+    document = _load_openapi()
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/teams/{teamId}"]["delete"]["responses"]["204"] = {
+        "description": "team deleted",
+        "content": {"application/json": {"schema": {"type": "object"}}},
+    }
+    errors = check_openapi_restful(mutated)
+    assert any("/api/teams/{teamId} delete" in error and "content" in error for error in errors)
+
+
+def test_ct22_openapi_post_response_body_whitelist() -> None:
+    document = _load_openapi()
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/users"]["post"]["responses"]["201"]["content"] = {
+        "application/json": {"schema": {"type": "object"}}
+    }
+    errors = check_openapi_restful(mutated)
+    assert any("/api/users post" in error and "content" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/sessions"]["post"]["responses"]["201"]["content"] = {
+        "application/json": {"schema": {"type": "object"}}
+    }
+    assert check_openapi_restful(mutated) == []
+
+
+def test_ct23_openapi_error_media_type_rules() -> None:
+    document = _load_openapi()
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/teams/{teamId}"]["get"]["responses"]["404"] = {
+        "description": "wrong media type",
+        "content": {
+            "application/problem+json": {
+                "schema": {"$ref": "../common/error-message.schema.json"}
+            }
+        },
+    }
+    errors = check_openapi_restful(mutated)
+    assert any("404" in error and "application/json" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/teams/{teamId}"]["get"]["responses"]["404"] = {
+        "description": "right media type",
+        "content": {
+            "application/json": {
+                "schema": {"$ref": "../common/error-message.schema.json"}
+            }
+        },
+    }
+    assert check_openapi_restful(mutated) == []
 
 
 def test_ct19_protected_operation_requires_authorization_parameter() -> None:

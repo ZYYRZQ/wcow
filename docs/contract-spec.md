@@ -4,7 +4,7 @@
 
 | 目录 | 文件 | 作用 |
 | --- | --- | --- |
-| `contracts/common` | `error.schema.json`、`problem.schema.json`、`log.schema.json` | MCP 错误结构 `ErrorDto`、HTTP 错误结构 `ProblemDto`、统一 JSON 日志结构 |
+| `contracts/common` | `error.schema.json`、`error-message.schema.json`、`log.schema.json` | MCP 错误结构 `ErrorDto`、HTTP 错误结构 `ErrorMessageDto`、统一 JSON 日志结构 |
 | `contracts/mcp` | `tool.schema.json`、`tools/*.json` | 工具描述符元 schema 与 12 个工具描述符 |
 | `contracts/events` | `event-envelope.schema.json`、`payloads/*.schema.json`、`asyncapi.yaml` | 事件信封、六类载荷、AsyncAPI 3.0.0 |
 | `contracts/http` | `openapi.yaml` | OpenAPI 3.1.2，REST 接口唯一事实来源 |
@@ -43,7 +43,8 @@
 | `IDEMPOTENCY_CONFLICT` | 422 | false |
 
 - MCP 工具错误载体 `ErrorDto` 对应 `contracts/common/error.schema.json`：字段 `code`、`message`、`traceId`、`retryable`、`details`。
-- HTTP `/api/**` 错误载体 `ProblemDto` 对应 `contracts/common/problem.schema.json`：遵循 RFC 9457，响应媒体类型 `application/problem+json`，必含 `type`、`title`、`status`、`detail`、`instance`，扩展成员 `code`、`traceId`、`retryable`、`details`；`type` 为 `https://wcow.local/errors/{kebab-case-code}`。
+- HTTP `/api/**` 错误载体 `ErrorMessageDto` 对应 `contracts/common/error-message.schema.json`：仅含 `message` 字段，响应媒体类型 `application/json`；`traceId` 由 `X-Trace-Id` 响应头回写，错误分类由 HTTP 状态码承载，`ErrorCode` 仅服务端用于状态码映射与日志。
+- `/api/mcp/**` 错误响应继续使用 MCP 错误载体 `ErrorDto`，不随 HTTP 错误结构变更。
 - 错误码枚举与 `ErrorCode.java` 及 `contracts.py` 中的 `ERROR_CODES` 保持一致，由 `ErrorCodeContractTest` 与 `wcow-tools check-contracts` 校验。
 
 ## 4. 事件六类
@@ -85,9 +86,9 @@
 
 ## 7. 契约测试要求
 
-- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则、受保护操作必须声明 `Authorization` 请求头参数、`/api/**` 引用 `problem.schema.json` 与 `/api/mcp/**` 引用 `error.schema.json`、PATCH 媒体类型 `application/merge-patch+json`、详情 GET 的 304 与 ETag、Idempotency-Key POST 的 422 响应与 `x-apifox-folder` 目录格式）、AsyncAPI。
+- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则、受保护操作必须声明 `Authorization` 请求头参数、`/api/**` 引用 `error-message.schema.json` 与 `/api/mcp/**` 引用 `error.schema.json`、PATCH 媒体类型 `application/merge-patch+json` 且 2xx 仅允许 `204` 且 `204` 不得声明响应体、DELETE 2xx 不得声明响应体、POST `201`/`202` 不得声明响应体且仅 `createSession` 与 `createInvitation` 例外、4xx/5xx 错误响应媒体类型仅允许 `application/json`、详情 GET 的 304 与 ETag、Idempotency-Key POST 的 422 响应与 `x-apifox-folder` 目录格式）、AsyncAPI。
 - 各服务契约测试读取 `WCOW_CONTRACTS_DIR`（缺省相对路径 `../../contracts`），与生成清单做深度比较。
-- 服务 stub 必须返回统一 `ErrorDto` 文本，`code=NOT_IMPLEMENTED`；`platform-app` 未实现 HTTP 路径返回 501 `ProblemDto`。
+- 服务 stub 必须返回统一 `ErrorDto` 文本，`code=NOT_IMPLEMENTED`；`platform-app` 未实现 HTTP 路径返回 501 `ErrorMessageDto`。
 
 ## 8. MCP 协议版本
 

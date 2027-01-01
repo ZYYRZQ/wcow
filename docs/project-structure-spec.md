@@ -10,7 +10,7 @@ wcow/
 ├── package.json                           # 根私有包 wcow
 ├── contracts/                             # 冻结契约
 │   ├── common/error.schema.json
-│   ├── common/problem.schema.json
+│   ├── common/error-message.schema.json
 │   ├── common/log.schema.json
 │   ├── common/examples/
 │   ├── mcp/tool.schema.json
@@ -114,7 +114,7 @@ gateway / web / logging ──> common
 
 | 模块 | 测试目录 |
 | --- | --- |
-| `platform-java` | `src/test/java/com/wcow/platform/`：`common/trace/TraceContextDtoTest`、`common/util/BcryptUtilTest`、`feature/health/HealthControllerTest`、`feature/auth/{AuthFlowIntegrationTest,JwtUtilTest,SessionServiceTest,AuthWebFilterTest}`、`feature/user/{UserServiceTest,UserControllerTest}`、`feature/team/{TeamServiceTest,InviteServiceTest,TeamControllerTest}`、`feature/project/{ProjectServiceTest,ProjectControllerTest}`、`logging/JsonLogLayoutTest`、`web/{TraceContextWebFilterTest,PlatformExceptionHandlerTest,IdempotencyWebFilterTest,NotImplementedStubControllerTest}`、`gateway/{McpProxyControllerTest,LlmToolControllerTest,McpProxyClientTest,McpErrorNormalizerTest}`、`architecture/{ArchitectureTest,ErrorCodeContractTest,ToolCatalogContractTest}`、`support/LogCapture` |
+| `platform-java` | `src/test/java/com/wcow/platform/`：`common/trace/TraceContextDtoTest`、`common/util/{BcryptUtilTest,RespUtilTest}`、`feature/health/HealthControllerTest`、`feature/auth/{AuthFlowIntegrationTest,JwtUtilTest,SessionServiceTest,AuthWebFilterTest}`、`feature/user/{UserServiceTest,UserControllerTest}`、`feature/team/{TeamServiceTest,InviteServiceTest,TeamControllerTest}`、`feature/project/{ProjectServiceTest,ProjectControllerTest}`、`logging/JsonLogLayoutTest`、`web/{TraceContextWebFilterTest,PlatformExceptionHandlerTest,IdempotencyWebFilterTest,NotImplementedStubControllerTest}`、`gateway/{McpProxyControllerTest,LlmToolControllerTest,McpProxyClientTest,McpErrorNormalizerTest}`、`architecture/{ArchitectureTest,ErrorCodeContractTest,ToolCatalogContractTest}`、`support/LogCapture` |
 | `mcp-code-go` | 与源码同包的 `*_test.go`：`internal/logging/logging_test.go`、`internal/server/server_test.go`、`internal/server/trace_test.go`、`internal/contract/contract_test.go` |
 | `mcp-intel-python` | `tests/`（`test_health.py`、`test_logging.py`、`test_tools.py`、`test_contract.py`） |
 | `mcp-sandbox-rust` | `src/logging.rs` 内 `#[cfg(test)]`、`src/server.rs` 内 `#[cfg(test)]`、`tests/`（`contract_test.rs`、`health_test.rs`、`main_error_test.rs`） |
@@ -132,8 +132,9 @@ gateway / web / logging ──> common
 6. `com.wcow.platform.feature.user..`、`com.wcow.platform.feature.health..` 不依赖任何其他 feature 包。
 7. `com.wcow.platform.gateway..` 不依赖 `com.wcow.platform.feature..`、`com.wcow.platform.config..`；`web..`、`logging..` 不依赖 `feature..`、`gateway..`、`config..`。
 8. `feature/*/api` 内接口均存在生产实现类。
-9. `ErrorCode` 枚举名称集合等于 `contracts/common/error.schema.json`、`contracts/common/problem.schema.json` 的 `code` 枚举与 `contracts.py` `ERROR_CODES`。
+9. `ErrorCode` 枚举名称集合等于 `contracts/common/error.schema.json` 的 `code` 枚举与 `contracts.py` `ERROR_CODES`。
 10. `ToolCatalogGen.SERVICE_TOOLS` 与 `contracts/mcp/tools` 按 service 分组结果一致。
+11. `feature..` 不调用 `reactor.core.publisher.Mono#fromCallable` 与 `reactor.core.publisher.Mono#fromRunnable`，阻塞调用统一经 `RespUtil` 包装。
 
 ## 7. 编码约束
 

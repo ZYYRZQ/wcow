@@ -1,7 +1,7 @@
 openapi: 3.1.2
 info:
   title: Wcow Platform API
-  version: 1.4.0
+  version: 2.0.0
   description: REST API contract for the wcow platform.
 servers:
   - url: http://localhost:8080
@@ -59,10 +59,6 @@ paths:
           headers:
             Location:
               $ref: '#/components/headers/Location'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/User'
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
@@ -188,10 +184,6 @@ paths:
           headers:
             Location:
               $ref: '#/components/headers/Location'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Team'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -247,12 +239,8 @@ paths:
             schema:
               $ref: '#/components/schemas/TeamUpdate'
       responses:
-        '200':
+        '204':
           description: Team updated
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Team'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -341,10 +329,6 @@ paths:
           headers:
             Location:
               $ref: '#/components/headers/Location'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TeamMembership'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -422,10 +406,6 @@ paths:
           headers:
             Location:
               $ref: '#/components/headers/Location'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Project'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -481,12 +461,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ProjectUpdate'
       responses:
-        '200':
+        '204':
           description: Project updated
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Project'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -568,10 +544,6 @@ paths:
           headers:
             Location:
               $ref: '#/components/headers/Location'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -625,10 +597,6 @@ paths:
       responses:
         '202':
           description: Task abort accepted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -659,10 +627,6 @@ paths:
           headers:
             Location:
               $ref: '#/components/headers/Location'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Approval'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -927,45 +891,45 @@ components:
     BadRequest:
       description: Invalid argument
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '../common/problem.schema.json'
+            $ref: '../common/error-message.schema.json'
     Unauthenticated:
       description: Unauthenticated
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '../common/problem.schema.json'
+            $ref: '../common/error-message.schema.json'
     Forbidden:
       description: Permission denied
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '../common/problem.schema.json'
+            $ref: '../common/error-message.schema.json'
     NotFound:
       description: Resource not found
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '../common/problem.schema.json'
+            $ref: '../common/error-message.schema.json'
     Conflict:
       description: Resource conflict
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '../common/problem.schema.json'
+            $ref: '../common/error-message.schema.json'
     IdempotencyConflict:
       description: Idempotency key reused with a different request body
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '../common/problem.schema.json'
+            $ref: '../common/error-message.schema.json'
     NotImplemented:
       description: Not implemented
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '../common/problem.schema.json'
+            $ref: '../common/error-message.schema.json'
     NotModified:
       description: Not modified
       headers:
@@ -1004,15 +968,15 @@ components:
     UpstreamError:
       description: Upstream error
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '../common/problem.schema.json'
+            $ref: '../common/error-message.schema.json'
     Timeout:
       description: Upstream timeout
       content:
-        application/problem+json:
+        application/json:
           schema:
-            $ref: '../common/problem.schema.json'
+            $ref: '../common/error-message.schema.json'
   schemas:
     Health:
       type: object
@@ -1022,18 +986,6 @@ components:
           type: string
         service:
           type: string
-    User:
-      type: object
-      properties:
-        id:
-          type: string
-        email:
-          type: string
-        displayName:
-          type: string
-        createdAt:
-          type: string
-          format: date-time
     UserCreate:
       type: object
       required: [email, password, displayName]
@@ -1114,13 +1066,6 @@ components:
         expiresInSeconds:
           type: integer
           minimum: 60
-    TeamMembership:
-      type: object
-      properties:
-        teamId:
-          type: string
-        userId:
-          type: string
     TeamMembershipCreate:
       type: object
       required: [code]
@@ -1202,17 +1147,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Task'
-    Approval:
-      type: object
-      properties:
-        id:
-          type: string
-        taskId:
-          type: string
-        interruptId:
-          type: string
-        decision:
-          type: string
     ApprovalCreate:
       type: object
       required: [interruptId, decision]

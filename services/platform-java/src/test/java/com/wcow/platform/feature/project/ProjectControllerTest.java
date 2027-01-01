@@ -23,7 +23,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 /**
  * {@link ProjectController} 的单元测试。
  *
- * <p>覆盖创建、详情、更新、删除四个端点在非团队成员调用时返回 403 且不调用项目服务。
+ * <p>覆盖创建、详情、更新、删除四个端点在非团队成员调用时返回 403 且不调用项目服务，以及创建 201 空响应体、PATCH 204 空响应体与错误响应仅返回 message。
  */
 class ProjectControllerTest {
 
@@ -59,10 +59,11 @@ class ProjectControllerTest {
     return WebTestClient.bindToController(projectController)
         .controllerAdvice(new PlatformExceptionHandler())
         .webFilter(new TraceContextWebFilter())
-        .webFilter((exchange, chain) -> {
-          SubjectContext.setSubject(exchange, 1L);
-          return chain.filter(exchange);
-        })
+        .webFilter(
+            (exchange, chain) -> {
+              SubjectContext.setSubject(exchange, 1L);
+              return chain.filter(exchange);
+            })
         .build();
   }
 
@@ -86,7 +87,7 @@ class ProjectControllerTest {
         .doesNotExist();
   }
 
-  /** T1：PATCH 请求体为 application/json 返回 415 UNSUPPORTED_MEDIA_TYPE。 */
+  /** T16：PATCH 请求体为 application/json 返回 415 与不支持的媒体类型消息。 */
   @Test
   void patchWithJsonContentTypeReturnsUnsupportedMediaType() {
     webClient()
@@ -98,17 +99,15 @@ class ProjectControllerTest {
         .expectStatus()
         .isEqualTo(415)
         .expectHeader()
-        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("UNSUPPORTED_MEDIA_TYPE")
-        .jsonPath("$.status")
-        .isEqualTo(415);
+        .jsonPath("$.message")
+        .isEqualTo("不支持的媒体类型");
     Mockito.verify(projectService, Mockito.never())
         .update(Mockito.anyLong(), Mockito.anyLong(), Mockito.any());
   }
 
-  /** T2：PATCH 请求体为 application/merge-patch+json 返回 200 并更新成功。 */
+  /** T14：PATCH 请求体为 application/merge-patch+json 返回 204 空响应体。 */
   @Test
   void patchWithMergePatchContentTypeUpdatesProject() {
     webClient()
@@ -118,12 +117,31 @@ class ProjectControllerTest {
         .bodyValue("{\"name\":\"new\"}")
         .exchange()
         .expectStatus()
-        .isOk()
+        .isNoContent()
         .expectBody()
-        .jsonPath("$.name")
-        .isEqualTo("new");
+        .isEmpty();
     Mockito.verify(projectService)
         .update(Mockito.eq(1L), Mockito.eq(5L), Mockito.any(ProjectUpdateDto.class));
+  }
+
+  /** T15：创建项目返回 201、Location 响应头与空响应体。 */
+  @Test
+  void createProjectReturnsCreatedWithoutBody() {
+    Mockito.when(teamService.isMember(10L, 1L)).thenReturn(true);
+    Mockito.when(projectService.create(Mockito.eq(1L), Mockito.any(ProjectCreateDto.class)))
+        .thenReturn(new ProjectDto("5", "p", "10", null, "2026-12-31T00:00:00Z"));
+    webClient()
+        .post()
+        .uri("/projects")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"p\",\"teamId\":\"10\"}")
+        .exchange()
+        .expectStatus()
+        .isCreated()
+        .expectHeader()
+        .valueEquals("Location", "/api/projects/5")
+        .expectBody()
+        .isEmpty();
   }
 
   /**

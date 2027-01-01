@@ -4,13 +4,13 @@ import com.wcow.platform.common.context.SubjectContext;
 import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.util.RespUtil;
 import com.wcow.platform.feature.team.dto.InvitationCreateDto;
 import com.wcow.platform.feature.team.dto.InvitationDto;
 import com.wcow.platform.feature.team.dto.TeamCreateDto;
 import com.wcow.platform.feature.team.dto.TeamDto;
 import com.wcow.platform.feature.team.dto.TeamListDto;
 import com.wcow.platform.feature.team.dto.TeamMembershipCreateDto;
-import com.wcow.platform.feature.team.dto.TeamMembershipDto;
 import com.wcow.platform.feature.team.dto.TeamUpdateDto;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -25,13 +25,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 
 /**
  * 团队、成员与邀请码控制器。
  *
- * <p>全部接口需要登录，用户 id 从鉴权过滤器写入的 {@link SubjectContext} 读取； 阻塞的数据库与 Redis 调用统一通过 boundedElastic
- * 线程包装，避免阻塞事件循环。
+ * <p>全部接口需要登录，用户 id 从鉴权过滤器写入的 {@link SubjectContext} 读取； 阻塞的数据库与 Redis 调用经 {@link RespUtil} 统一在
+ * boundedElastic 线程执行，避免阻塞事件循环。
  */
 @RestController
 public class TeamController {
@@ -71,9 +70,9 @@ public class TeamController {
     long userId = requireSubject(exchange);
     int pageValue = page == null ? 1 : page;
     int sizeValue = size == null ? 10 : size;
-    return Mono.fromCallable(() -> teamService.pageMyTeams(userId, pageValue, sizeValue, sort))
-        .subscribeOn(Schedulers.boundedElastic())
-        .map(pageData -> ResponseEntity.ok(toListDto(pageData)));
+    return RespUtil.ok(
+        RespUtil.call(() -> teamService.pageMyTeams(userId, pageValue, sizeValue, sort))
+            .map(TeamController::toListDto));
   }
 
   /**
@@ -81,15 +80,15 @@ public class TeamController {
    *
    * @param request 创建团队请求体
    * @param exchange 当前请求响应交换对象
-   * @return 201 与新团队
+   * @return 201 与 Location 响应头，无响应体
    */
   @PostMapping("/teams")
-  public Mono<ResponseEntity<TeamDto>> create(
+  public Mono<ResponseEntity<Void>> create(
       @Valid @RequestBody TeamCreateDto request, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromCallable(() -> teamService.create(userId, request))
-        .subscribeOn(Schedulers.boundedElastic())
-        .map(team -> ResponseEntity.created(URI.create("/api/teams/" + team.id())).body(team));
+    return RespUtil.created(
+        RespUtil.call(() -> teamService.create(userId, request)),
+        team -> URI.create("/api/teams/" + team.id()));
   }
 
   /**
@@ -102,8 +101,7 @@ public class TeamController {
   @GetMapping("/teams/{teamId}")
   public Mono<ResponseEntity<TeamDto>> get(@PathVariable long teamId, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromCallable(() -> teamService.get(userId, teamId))
-        .subscribeOn(Schedulers.boundedElastic())
+    return RespUtil.call(() -> teamService.get(userId, teamId))
         .map(team -> ResponseEntity.ok().eTag(etag(team)).body(team));
   }
 
@@ -113,17 +111,15 @@ public class TeamController {
    * @param teamId 团队 id
    * @param request 更新团队请求体
    * @param exchange 当前请求响应交换对象
-   * @return 200 更新后的团队
+   * @return 204 空响应
    */
   @PatchMapping(value = "/teams/{teamId}", consumes = "application/merge-patch+json")
-  public Mono<ResponseEntity<TeamDto>> update(
+  public Mono<ResponseEntity<Void>> update(
       @PathVariable long teamId,
       @Valid @RequestBody TeamUpdateDto request,
       ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromCallable(() -> teamService.updateName(userId, teamId, request))
-        .subscribeOn(Schedulers.boundedElastic())
-        .map(ResponseEntity::ok);
+    return RespUtil.noContent(RespUtil.call(() -> teamService.updateName(userId, teamId, request)));
   }
 
   /**
@@ -136,9 +132,7 @@ public class TeamController {
   @DeleteMapping("/teams/{teamId}")
   public Mono<ResponseEntity<Void>> delete(@PathVariable long teamId, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromRunnable(() -> teamService.delete(userId, teamId))
-        .subscribeOn(Schedulers.boundedElastic())
-        .then(Mono.just(ResponseEntity.noContent().build()));
+    return RespUtil.noContent(RespUtil.run(() -> teamService.delete(userId, teamId)));
   }
 
   /**
@@ -147,7 +141,7 @@ public class TeamController {
    * @param teamId 团队 id
    * @param request 创建邀请码请求体
    * @param exchange 当前请求响应交换对象
-   * @return 201 与邀请码
+   * @return 201 与 Location 响应头及邀请码
    */
   @PostMapping("/teams/{teamId}/invitations")
   public Mono<ResponseEntity<InvitationDto>> createInvitation(
@@ -155,12 +149,9 @@ public class TeamController {
       @Valid @RequestBody InvitationCreateDto request,
       ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromCallable(() -> inviteService.create(userId, teamId, request))
-        .subscribeOn(Schedulers.boundedElastic())
-        .map(invitation ->
-            ResponseEntity.created(
-                    URI.create("/api/teams/" + teamId + "/invitations/" + invitation.code()))
-                .body(invitation));
+    return RespUtil.createdWithBody(
+        RespUtil.call(() -> inviteService.create(userId, teamId, request)),
+        invitation -> URI.create("/api/teams/" + teamId + "/invitations/" + invitation.code()));
   }
 
   /**
@@ -168,19 +159,16 @@ public class TeamController {
    *
    * @param request 加入团队请求体
    * @param exchange 当前请求响应交换对象
-   * @return 201 与成员关系
+   * @return 201 与 Location 响应头，无响应体
    */
   @PostMapping("/team-memberships")
-  public Mono<ResponseEntity<TeamMembershipDto>> join(
+  public Mono<ResponseEntity<Void>> join(
       @Valid @RequestBody TeamMembershipCreateDto request, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromCallable(() -> inviteService.join(userId, request))
-        .subscribeOn(Schedulers.boundedElastic())
-        .map(membership ->
-            ResponseEntity.created(
-                    URI.create(
-                        "/api/teams/" + membership.teamId() + "/members/" + membership.userId()))
-                .body(membership));
+    return RespUtil.created(
+        RespUtil.call(() -> inviteService.join(userId, request)),
+        membership ->
+            URI.create("/api/teams/" + membership.teamId() + "/members/" + membership.userId()));
   }
 
   /**
@@ -195,9 +183,8 @@ public class TeamController {
   public Mono<ResponseEntity<Void>> removeMember(
       @PathVariable long teamId, @PathVariable long userId, ServerWebExchange exchange) {
     long operatorId = requireSubject(exchange);
-    return Mono.fromRunnable(() -> teamService.removeMember(operatorId, teamId, userId))
-        .subscribeOn(Schedulers.boundedElastic())
-        .then(Mono.just(ResponseEntity.noContent().build()));
+    return RespUtil.noContent(
+        RespUtil.run(() -> teamService.removeMember(operatorId, teamId, userId)));
   }
 
   /**

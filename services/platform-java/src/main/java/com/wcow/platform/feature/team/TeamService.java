@@ -99,11 +99,12 @@ public class TeamService implements ITeamService {
     validatePage(page, size);
     boolean descending = resolveDescending(sort);
     QueryWrapper<TeamEntity> wrapper = new QueryWrapper<>();
-    wrapper.and(condition ->
-        condition
-            .eq("creator_id", userId)
-            .or()
-            .inSql("id", "SELECT team_id FROM team_members WHERE user_id = " + userId));
+    wrapper.and(
+        condition ->
+            condition
+                .eq("creator_id", userId)
+                .or()
+                .inSql("id", "SELECT team_id FROM team_members WHERE user_id = " + userId));
     if (descending) {
       wrapper.orderByDesc("name");
     } else {

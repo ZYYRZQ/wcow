@@ -58,38 +58,59 @@ public class LlmToolController {
       ServerWebExchange exchange) {
     TraceContextDto trace = resolveTrace(exchange);
     Map<String, Object> request = parseObject(body);
-    // 请求体不是合法 JSON 对象时抛出参数非法异常
+    // 请求体不是合法 JSON 对象时返回参数非法错误响应
     if (request == null) {
-      throw new PlatformException(ErrorCode.INVALID_ARGUMENT, "请求体非法");
+      return errorResponse(ErrorCode.INVALID_ARGUMENT, "请求体非法", trace);
     }
     Object id = request.get("id");
     Object methodValue = request.get("method");
     String method = methodValue instanceof String text ? text : "";
-    // initialize 校验请求体协议版本，其余请求校验请求头协议版本
-    validateProtocolVersion(request, method, protocolVersion);
-    return switch (method) {
-      // 初始化握手：返回协议版本、工具能力与网关服务信息
-      case "initialize" ->
-          Mono.just(
-              jsonResponse(
-                  id,
-                  Map.of(
-                      "protocolVersion", McpProtocolConstant.VERSION,
-                      "capabilities", Map.of("tools", Map.of()),
-                      "serverInfo", Map.of("name", "wcow-gateway", "version", "0.1.0"))));
-      // 初始化完成通知：无需响应体，返回 202 Accepted
-      case "notifications/initialized" ->
-          Mono.just(ResponseEntity.status(HttpStatus.ACCEPTED).build());
-      // 工具列表：仅暴露代码生成的 llm_chat 工具描述符
-      case "tools/list" -> Mono.just(jsonResponse(id, Map.of("tools", List.of(descriptor()))));
-      // 工具调用：当前未实现，固定返回 isError 为 true 的统一错误结构
-      case "tools/call" -> Mono.just(jsonResponse(id, toolErrorResult(trace.traceId())));
-      // 其他方法：返回 JSON-RPC Method not found 错误
-      default ->
-          Mono.just(
-              jsonRpcError(
-                  id, -32601, "Method not found", ErrorCode.INVALID_ARGUMENT, trace.traceId()));
-    };
+    try {
+      // initialize 校验请求体协议版本，其余请求校验请求头协议版本
+      validateProtocolVersion(request, method, protocolVersion);
+      return switch (method) {
+        // 初始化握手：返回协议版本、工具能力与网关服务信息
+        case "initialize" ->
+            Mono.just(
+                jsonResponse(
+                    id,
+                    Map.of(
+                        "protocolVersion", McpProtocolConstant.VERSION,
+                        "capabilities", Map.of("tools", Map.of()),
+                        "serverInfo", Map.of("name", "wcow-gateway", "version", "0.1.0"))));
+        // 初始化完成通知：无需响应体，返回 202 Accepted
+        case "notifications/initialized" ->
+            Mono.just(ResponseEntity.status(HttpStatus.ACCEPTED).build());
+        // 工具列表：仅暴露代码生成的 llm_chat 工具描述符
+        case "tools/list" -> Mono.just(jsonResponse(id, Map.of("tools", List.of(descriptor()))));
+        // 工具调用：当前未实现，固定返回 isError 为 true 的统一错误结构
+        case "tools/call" -> Mono.just(jsonResponse(id, toolErrorResult(trace.traceId())));
+        // 其他方法：返回 JSON-RPC Method not found 错误
+        default ->
+            Mono.just(
+                jsonRpcError(
+                    id, -32601, "Method not found", ErrorCode.INVALID_ARGUMENT, trace.traceId()));
+      };
+    } catch (PlatformException exception) {
+      return errorResponse(exception.getCode(), exception.getMessage(), trace);
+    }
+  }
+
+  /**
+   * 构造 MCP 统一错误响应，错误载体保持 {@link ErrorDto} 结构不变。
+   *
+   * @param code 错误码
+   * @param message 错误消息
+   * @param trace 当前请求追踪上下文
+   * @return 对应状态码与 JSON 错误载体的响应
+   */
+  private Mono<ResponseEntity<String>> errorResponse(
+      ErrorCode code, String message, TraceContextDto trace) {
+    ErrorDto dto = new ErrorDto(code.getCode(), message, trace.traceId(), code.isRetryable(), null);
+    return Mono.just(
+        ResponseEntity.status(code.getHttpStatus())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(writeJson(dto)));
   }
 
   /**

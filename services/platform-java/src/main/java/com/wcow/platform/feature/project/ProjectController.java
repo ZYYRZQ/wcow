@@ -4,6 +4,7 @@ import com.wcow.platform.common.context.SubjectContext;
 import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.util.RespUtil;
 import com.wcow.platform.feature.project.dto.ProjectCreateDto;
 import com.wcow.platform.feature.project.dto.ProjectDto;
 import com.wcow.platform.feature.project.dto.ProjectListDto;
@@ -23,12 +24,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 
 /**
  * 项目控制器。
  *
- * <p>全部接口需要登录，用户 id 从鉴权过滤器写入的 {@link SubjectContext} 读取； 阻塞的数据库调用统一通过 boundedElastic 线程包装。
+ * <p>全部接口需要登录，用户 id 从鉴权过滤器写入的 {@link SubjectContext} 读取； 阻塞的数据库调用经 {@link RespUtil} 统一在
+ * boundedElastic 线程执行。
  */
 @RestController
 @RequestMapping("/projects")
@@ -69,10 +70,9 @@ public class ProjectController {
     long userId = requireSubject(exchange);
     int pageValue = page == null ? 1 : page;
     int sizeValue = size == null ? 10 : size;
-    return Mono.fromCallable(
-            () -> projectService.pageMyProjects(userId, pageValue, sizeValue, sort))
-        .subscribeOn(Schedulers.boundedElastic())
-        .map(pageData -> ResponseEntity.ok(toListDto(pageData)));
+    return RespUtil.ok(
+        RespUtil.call(() -> projectService.pageMyProjects(userId, pageValue, sizeValue, sort))
+            .map(ProjectController::toListDto));
   }
 
   /**
@@ -80,21 +80,20 @@ public class ProjectController {
    *
    * @param request 创建项目请求体
    * @param exchange 当前请求响应交换对象
-   * @return 201 与新项目
+   * @return 201 与 Location 响应头，无响应体
    */
   @PostMapping
-  public Mono<ResponseEntity<ProjectDto>> create(
+  public Mono<ResponseEntity<Void>> create(
       @Valid @RequestBody ProjectCreateDto request, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromCallable(
+    return RespUtil.created(
+        RespUtil.call(
             () -> {
               long teamId = parseTeamId(request.teamId());
               requireMember(teamId, userId);
               return projectService.create(userId, request);
-            })
-        .subscribeOn(Schedulers.boundedElastic())
-        .map(project ->
-            ResponseEntity.created(URI.create("/api/projects/" + project.id())).body(project));
+            }),
+        project -> URI.create("/api/projects/" + project.id()));
   }
 
   /**
@@ -108,13 +107,12 @@ public class ProjectController {
   public Mono<ResponseEntity<ProjectDto>> get(
       @PathVariable long projectId, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromCallable(
+    return RespUtil.call(
             () -> {
               long teamId = projectService.teamIdOf(projectId);
               requireMember(teamId, userId);
               return projectService.get(userId, projectId);
             })
-        .subscribeOn(Schedulers.boundedElastic())
         .map(project -> ResponseEntity.ok().eTag(etag(project)).body(project));
   }
 
@@ -124,22 +122,21 @@ public class ProjectController {
    * @param projectId 项目 id
    * @param request 更新项目请求体
    * @param exchange 当前请求响应交换对象
-   * @return 200 更新后的项目
+   * @return 204 空响应
    */
   @PatchMapping(value = "/{projectId}", consumes = "application/merge-patch+json")
-  public Mono<ResponseEntity<ProjectDto>> update(
+  public Mono<ResponseEntity<Void>> update(
       @PathVariable long projectId,
       @Valid @RequestBody ProjectUpdateDto request,
       ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromCallable(
+    return RespUtil.noContent(
+        RespUtil.call(
             () -> {
               long teamId = projectService.teamIdOf(projectId);
               requireMember(teamId, userId);
               return projectService.update(userId, projectId, request);
-            })
-        .subscribeOn(Schedulers.boundedElastic())
-        .map(ResponseEntity::ok);
+            }));
   }
 
   /**
@@ -153,14 +150,13 @@ public class ProjectController {
   public Mono<ResponseEntity<Void>> delete(
       @PathVariable long projectId, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return Mono.fromRunnable(
+    return RespUtil.noContent(
+        RespUtil.run(
             () -> {
               long teamId = projectService.teamIdOf(projectId);
               requireMember(teamId, userId);
               projectService.delete(userId, projectId);
-            })
-        .subscribeOn(Schedulers.boundedElastic())
-        .then(Mono.just(ResponseEntity.noContent().build()));
+            }));
   }
 
   /**

@@ -4,6 +4,7 @@ import com.wcow.platform.feature.health.HealthController;
 import com.wcow.platform.web.PlatformExceptionHandler;
 import com.wcow.platform.web.TraceContextWebFilter;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -22,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * {@link AuthWebFilter} 的单元测试。
  *
- * <p>覆盖白名单放行、受保护路径缺失令牌返回 401 ProblemDto（含 traceId）与 /mcp/** 健康检查免令牌校验。
+ * <p>覆盖白名单放行、受保护路径缺失令牌返回 401 且仅返回 message 字段、traceId 经 X-Trace-Id 响应头回写与 /mcp/** 健康检查免令牌校验。
  */
 class AuthWebFilterTest {
 
@@ -74,7 +75,7 @@ class AuthWebFilterTest {
         .isEqualTo("users-ok");
   }
 
-  /** A2/T11：受保护路径无 Authorization 返回 401 问题详情且包含 traceId。 */
+  /** T20：受保护路径无 Authorization 返回 401 且仅返回 message 字段。 */
   @Test
   void protectedPathWithoutTokenReturnsUnauthenticated() {
     EntityExchangeResult<byte[]> result =
@@ -85,20 +86,14 @@ class AuthWebFilterTest {
             .expectStatus()
             .isUnauthorized()
             .expectHeader()
-            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+            .contentType(MediaType.APPLICATION_JSON)
             .expectBody()
             .returnResult();
     String traceId = result.getResponseHeaders().getFirst("X-Trace-Id");
     Assertions.assertNotNull(traceId);
     Map<?, ?> body = mapper.readValue(result.getResponseBody(), Map.class);
-    Assertions.assertEquals("UNAUTHENTICATED", body.get("code"));
-    Assertions.assertEquals("https://wcow.local/errors/unauthenticated", body.get("type"));
-    Assertions.assertEquals("UNAUTHENTICATED", body.get("title"));
-    Assertions.assertEquals(401, body.get("status"));
-    Assertions.assertEquals("未登录", body.get("detail"));
-    Assertions.assertEquals("/teams", body.get("instance"));
-    Assertions.assertEquals(traceId, body.get("traceId"));
-    Assertions.assertEquals(false, body.get("retryable"));
+    Assertions.assertEquals("未登录", body.get("message"));
+    Assertions.assertEquals(Set.of("message"), body.keySet());
   }
 
   /** A3：/mcp/** 与健康检查路径不做令牌校验。 */

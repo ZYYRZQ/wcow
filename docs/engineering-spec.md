@@ -78,7 +78,7 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 - 日志框架总体架构、各服务实现结构、Vector 与 OpenObserve 配置详见 [docs/logging-spec.md](logging-spec.md)。
 - 所有服务日志输出 stdout 单行 JSON，遵守 `contracts/common/log.schema.json`：字段 `timestamp`、`level`、`service`、`logger`、`message`，可选 `traceId`、`step`、`error`，不输出 `env`。
 - 时间戳在日志打印时刻生成，固定 `+08:00` 毫秒格式；宿主机与全部 11 个容器统一时区 `Asia/Shanghai`，宿主机开启 NTP（Linux `systemd-timesyncd`/`chrony`，Windows `w32time`）。
-- 链路追踪通过 `X-Trace-Id` 与 `X-Trace-Step` 请求头透传：入口生成或复用 traceId，非法 step 归一为 1，下游调用 step 加 1；响应头回写同值，错误响应 `ProblemDto.traceId`/`ErrorDto.traceId` 与当前请求一致。
+- 链路追踪通过 `X-Trace-Id` 与 `X-Trace-Step` 请求头透传：入口生成或复用 traceId，非法 step 归一为 1，下游调用 step 加 1；响应头回写同值，HTTP 错误响应体仅 `message`，`traceId` 由 `X-Trace-Id` 响应头回写；MCP 错误 `ErrorDto.traceId` 与当前请求一致。
 - Java 统一使用 Log4j2 与自定义 JSON Layout，排除 Logback；Go 使用 `log/slog` 自定义 Handler；Python 使用统一 `JsonFormatter`；Rust 使用 `tracing-subscriber` 自定义 `JsonLogFormatter`；Web 通过 `node --import ./server-logger.mjs` 包装 `console` 输出。
 - Vector 0.64.0 从 Docker 日志按 `wcow.service` 标签采集 6 个业务服务日志，解析 JSON 并附加 `containerName`，非 JSON 行生成 `level=ERROR`、`parseError=true` 的 fallback 结构，写入 OpenObserve v1.3.0 的 `wcow-logs` stream（OpenObserve 实际 stream 名为 `wcow_logs`）。
 - 存储：服务日志不落文件；Docker 容器日志由 `json-file` 按 10MB×3 轮转（单容器 30MB，11 容器合计不超过 330MB）；Vector 磁盘缓冲 `${WCOW_LOG_DIR}/vector` 上限 256MB，写满 `drop_newest`；OpenObserve 数据绑定 `${WCOW_LOG_DIR}/openobserve`，预算 20GB，保留 7 天（`ZO_COMPACT_DATA_RETENTION_DAYS=7`）。

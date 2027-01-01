@@ -38,11 +38,12 @@ class UserServiceTest {
   void createNormalizesFieldsAndReturnsStringId() {
     UserMapper mapper = Mockito.mock(UserMapper.class);
     Mockito.when(mapper.insert(Mockito.any(UserEntity.class)))
-        .thenAnswer(invocation -> {
-          UserEntity entity = invocation.getArgument(0);
-          entity.setId(12L);
-          return 1;
-        });
+        .thenAnswer(
+            invocation -> {
+              UserEntity entity = invocation.getArgument(0);
+              entity.setId(12L);
+              return 1;
+            });
     UserService service = new UserService(mapper);
     UserDto user = service.create(new UserCreateDto(" A@B.COM ", "password1", " Alice "));
     Assertions.assertEquals("12", user.id());

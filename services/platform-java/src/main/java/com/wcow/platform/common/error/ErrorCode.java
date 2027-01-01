@@ -1,7 +1,5 @@
 package com.wcow.platform.common.error;
 
-import java.util.Locale;
-
 /**
  * 平台统一错误码枚举。
  *
@@ -89,14 +87,5 @@ public enum ErrorCode {
    */
   public boolean isRetryable() {
     return retryable;
-  }
-
-  /**
-   * 获取 RFC 9457 问题类型 URI。
-   *
-   * @return 形如 {@code https://wcow.local/errors/{kebab-case-code}} 的稳定类型 URI
-   */
-  public String getTypeUri() {
-    return "https://wcow.local/errors/" + name().toLowerCase(Locale.ROOT).replace('_', '-');
   }
 }

@@ -92,16 +92,37 @@ public class McpProxyController {
     TraceContextDto trace = resolveTrace(exchange);
     // 仅允许转发配置中存在的服务，避免任意 URL 访问
     if (!properties.upstreams().containsKey(service)) {
-      return Mono.error(new PlatformException(ErrorCode.NOT_FOUND, "未知 MCP 服务: " + service));
+      return errorResponse(ErrorCode.NOT_FOUND, "未知 MCP 服务: " + service, trace);
     }
     String payload = body == null ? "" : body;
     // 校验请求使用的 MCP 协议版本，不匹配时直接拒绝且不调用上游
-    validateProtocolVersion(payload, protocolVersion);
+    try {
+      validateProtocolVersion(payload, protocolVersion);
+    } catch (PlatformException exception) {
+      return errorResponse(exception.getCode(), exception.getMessage(), trace);
+    }
     return client
         .forward(service, payload, sessionId, accept, protocolVersion, trace)
         .map(result -> toResponse(service, result, trace))
         // 转发过程中的异常统一转换为错误响应
         .onErrorResume(error -> toErrorResponse(service, error, trace));
+  }
+
+  /**
+   * 构造 MCP 统一错误响应，错误载体保持 {@link ErrorDto} 结构不变。
+   *
+   * @param code 错误码
+   * @param message 错误消息
+   * @param trace 当前请求追踪上下文
+   * @return 对应状态码与 JSON 错误载体的响应
+   */
+  private Mono<ResponseEntity<String>> errorResponse(
+      ErrorCode code, String message, TraceContextDto trace) {
+    ErrorDto dto = new ErrorDto(code.getCode(), message, trace.traceId(), code.isRetryable(), null);
+    return Mono.just(
+        ResponseEntity.status(code.getHttpStatus())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(writeJson(dto)));
   }
 
   /**

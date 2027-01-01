@@ -1,5 +1,6 @@
 package com.wcow.platform.feature.auth;
 
+import com.wcow.platform.common.util.RespUtil;
 import com.wcow.platform.feature.auth.dto.SessionCreateDto;
 import com.wcow.platform.feature.auth.dto.SessionDto;
 import com.wcow.platform.feature.auth.dto.SessionRefreshDto;
@@ -16,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 
 /**
  * 会话认证控制器。
@@ -55,14 +55,15 @@ public class SessionController {
    * 登录并创建新会话。
    *
    * @param request 登录请求体
-   * @return 201 与新会话令牌
+   * @return 201 与 Location 响应头及新会话令牌
    */
   @PostMapping
   public Mono<ResponseEntity<SessionDto>> create(@Valid @RequestBody SessionCreateDto request) {
-    return Mono.fromCallable(() -> userService.authenticate(request.email(), request.password()))
-        .subscribeOn(Schedulers.boundedElastic())
-        .flatMap(sessionService::generate)
-        .map(pair -> ResponseEntity.created(URI.create("/api/sessions/current")).body(toDto(pair)));
+    return RespUtil.createdWithBody(
+        RespUtil.call(() -> userService.authenticate(request.email(), request.password()))
+            .flatMap(sessionService::generate)
+            .map(SessionController::toDto),
+        pair -> URI.create("/api/sessions/current"));
   }
 
   /**
@@ -73,9 +74,8 @@ public class SessionController {
    */
   @PatchMapping(value = "/current", consumes = "application/merge-patch+json")
   public Mono<ResponseEntity<SessionDto>> refresh(@Valid @RequestBody SessionRefreshDto request) {
-    return sessionService
-        .refresh(request.refreshToken())
-        .map(pair -> ResponseEntity.ok(toDto(pair)));
+    return RespUtil.ok(
+        sessionService.refresh(request.refreshToken()).map(SessionController::toDto));
   }
 
   /**
@@ -88,9 +88,7 @@ public class SessionController {
   public Mono<ResponseEntity<Void>> delete(
       @RequestHeader(value = "Authorization", required = false) String authorization) {
     String accessToken = AuthPaths.extractToken(authorization, jwtProperties.getPrefix());
-    return sessionService
-        .logout(null, accessToken)
-        .then(Mono.just(ResponseEntity.noContent().build()));
+    return RespUtil.noContent(sessionService.logout(null, accessToken));
   }
 
   /**

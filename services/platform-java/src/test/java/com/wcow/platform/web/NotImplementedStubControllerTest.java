@@ -7,7 +7,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 /**
  * {@link NotImplementedStubController} 的单元测试。
  *
- * <p>验证契约声明但尚未实现的业务路径返回 501 与 RFC 9457 问题详情载体。
+ * <p>验证契约声明但尚未实现的业务路径返回 501 与仅含 message 字段的错误响应。
  */
 class NotImplementedStubControllerTest {
 
@@ -22,9 +22,9 @@ class NotImplementedStubControllerTest {
         .build();
   }
 
-  /** T12：GET /tasks 返回 501 NOT_IMPLEMENTED 问题详情。 */
+  /** T24：GET /tasks 返回 501 与未实现消息。 */
   @Test
-  void listTasksReturnsNotImplementedProblem() {
+  void listTasksReturnsNotImplementedMessage() {
     webClient()
         .get()
         .uri("/tasks")
@@ -32,21 +32,15 @@ class NotImplementedStubControllerTest {
         .expectStatus()
         .isEqualTo(501)
         .expectHeader()
-        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("NOT_IMPLEMENTED")
-        .jsonPath("$.type")
-        .isEqualTo("https://wcow.local/errors/not-implemented")
-        .jsonPath("$.status")
-        .isEqualTo(501)
-        .jsonPath("$.instance")
-        .isEqualTo("/tasks");
+        .jsonPath("$.message")
+        .isEqualTo("未实现");
   }
 
-  /** 其余未实现路径同样返回 501 问题详情。 */
+  /** 其余未实现路径同样返回 501 与未实现消息。 */
   @Test
-  void otherStubPathsReturnNotImplementedProblem() {
+  void otherStubPathsReturnNotImplementedMessage() {
     WebTestClient client = webClient();
     client
         .get()
@@ -55,8 +49,8 @@ class NotImplementedStubControllerTest {
         .expectStatus()
         .isEqualTo(501)
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("NOT_IMPLEMENTED");
+        .jsonPath("$.message")
+        .isEqualTo("未实现");
     client
         .get()
         .uri("/metrics/tasks")
@@ -64,8 +58,8 @@ class NotImplementedStubControllerTest {
         .expectStatus()
         .isEqualTo(501)
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("NOT_IMPLEMENTED");
+        .jsonPath("$.message")
+        .isEqualTo("未实现");
     client
         .post()
         .uri("/tasks/1/approvals")
@@ -75,7 +69,7 @@ class NotImplementedStubControllerTest {
         .expectStatus()
         .isEqualTo(501)
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("NOT_IMPLEMENTED");
+        .jsonPath("$.message")
+        .isEqualTo("未实现");
   }
 }

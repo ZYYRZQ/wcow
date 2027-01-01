@@ -18,13 +18,13 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 错误码契约测试。
  *
- * <p>校验 Java 枚举 {@link ErrorCode} 与 contracts/common/error.schema.json、
- * contracts/common/problem.schema.json 的 code 枚举以及 contracts.py 中的 ERROR_CODES 三方一致。
+ * <p>校验 Java 枚举 {@link ErrorCode} 与 contracts/common/error.schema.json 的 code 枚举以及 contracts.py 中的
+ * ERROR_CODES 两方一致。
  */
 class ErrorCodeContractTest {
 
   /**
-   * 读取契约 schema 与 Python 错误码表并三方比对错误码集合、状态码与可重试标识。
+   * 读取契约 schema 与 Python 错误码表并比对错误码集合、状态码与可重试标识。
    *
    * @throws Exception 读取或解析契约文件失败
    */
@@ -37,13 +37,9 @@ class ErrorCodeContractTest {
     Map<String, Object> errorSchema =
         mapper.readValue(
             Files.readString(contractsDir.resolve("common/error.schema.json")), Map.class);
-    Map<String, Object> problemSchema =
-        mapper.readValue(
-            Files.readString(contractsDir.resolve("common/problem.schema.json")), Map.class);
     Set<String> javaCodes =
         Arrays.stream(ErrorCode.values()).map(ErrorCode::getCode).collect(Collectors.toSet());
     Assertions.assertEquals(codeEnum(errorSchema), javaCodes);
-    Assertions.assertEquals(codeEnum(problemSchema), javaCodes);
 
     Path contractsPy =
         contractsDir.getParent().resolve("tools/repo-tools/src/wcow_tools/contracts.py");

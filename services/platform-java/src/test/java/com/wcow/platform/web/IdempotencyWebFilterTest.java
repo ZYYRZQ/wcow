@@ -41,8 +41,7 @@ class IdempotencyWebFilterTest {
    * @return WebTestClient 实例
    */
   @SuppressWarnings("unchecked")
-  private WebTestClient client(
-      TestController controller, ValueOperations<String, String> valueOperations) {
+  private WebTestClient client(Object controller, ValueOperations<String, String> valueOperations) {
     StringRedisTemplate redisTemplate = Mockito.mock(StringRedisTemplate.class);
     Mockito.when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     return WebTestClient.bindToController(controller)
@@ -152,12 +151,10 @@ class IdempotencyWebFilterTest {
         .expectStatus()
         .isEqualTo(422)
         .expectHeader()
-        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("IDEMPOTENCY_CONFLICT")
-        .jsonPath("$.type")
-        .isEqualTo("https://wcow.local/errors/idempotency-conflict");
+        .jsonPath("$.message")
+        .isEqualTo("幂等键已用于不同请求体");
     Assertions.assertEquals(1, controller.counter.get());
   }
 
@@ -203,12 +200,52 @@ class IdempotencyWebFilterTest {
         .expectStatus()
         .isBadRequest()
         .expectHeader()
-        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .contentType(MediaType.APPLICATION_JSON)
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("INVALID_ARGUMENT");
+        .jsonPath("$.message")
+        .isEqualTo("Idempotency-Key 非法");
     Mockito.verifyNoInteractions(valueOperations);
     Assertions.assertEquals(0, controller.counter.get());
+  }
+
+  /** T23：首次返回 201 空响应体时，重放保留 Location 与重放标记头且响应体为空。 */
+  @Test
+  void duplicatePostReplaysEmptyBodyResponse() {
+    Map<String, String> store = new ConcurrentHashMap<>();
+    ValueOperations<String, String> valueOperations = mockValueOperations(store);
+    EmptyBodyController controller = new EmptyBodyController();
+    WebTestClient client = client(controller, valueOperations);
+    client
+        .post()
+        .uri("/empty-teams")
+        .header("Idempotency-Key", "key-empty")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"team\"}")
+        .exchange()
+        .expectStatus()
+        .isCreated()
+        .expectHeader()
+        .doesNotExist("Idempotency-Replayed")
+        .expectHeader()
+        .valueEquals("Location", "/api/teams/2")
+        .expectBody()
+        .isEmpty();
+    client
+        .post()
+        .uri("/empty-teams")
+        .header("Idempotency-Key", "key-empty")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"team\"}")
+        .exchange()
+        .expectStatus()
+        .isCreated()
+        .expectHeader()
+        .valueEquals("Idempotency-Replayed", "true")
+        .expectHeader()
+        .valueEquals("Location", "/api/teams/2")
+        .expectBody()
+        .isEmpty();
+    Assertions.assertEquals(1, controller.counter.get());
   }
 
   /** 测试控制器，记录被调用次数并返回固定团队创建响应。 */
@@ -229,6 +266,26 @@ class IdempotencyWebFilterTest {
       counter.incrementAndGet();
       return ResponseEntity.created(URI.create("/api/teams/1"))
           .body(new TeamDto("1", "team", "2026-12-31T00:00:00Z"));
+    }
+  }
+
+  /** 空响应体测试控制器，用于验证首次结果无响应体时的幂等重放。 */
+  @RestController
+  static class EmptyBodyController {
+
+    /** 控制器调用次数，用于验证重放不再进入控制器。 */
+    private final AtomicInteger counter = new AtomicInteger();
+
+    /**
+     * 创建团队并返回空响应体。
+     *
+     * @param body 请求体
+     * @return 201 与 Location 响应头，无响应体
+     */
+    @PostMapping("/empty-teams")
+    ResponseEntity<Void> create(@RequestBody String body) {
+      counter.incrementAndGet();
+      return ResponseEntity.created(URI.create("/api/teams/2")).build();
     }
   }
 }
