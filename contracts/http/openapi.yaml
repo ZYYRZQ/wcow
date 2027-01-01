@@ -1,7 +1,7 @@
 openapi: 3.1.2
 info:
   title: Wcow Platform API
-  version: 1.3.0
+  version: 1.4.0
   description: REST API contract for the wcow platform.
 servers:
   - url: http://localhost:8080
@@ -22,7 +22,7 @@ tags:
   - name: metrics
   - name: mcp
 paths:
-  /api/v1/health:
+  /api/health:
     get:
       operationId: getHealth
       tags: [health]
@@ -38,7 +38,7 @@ paths:
                 $ref: '#/components/schemas/Health'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/users:
+  /api/users:
     post:
       operationId: createUser
       tags: [users]
@@ -71,7 +71,7 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/sessions:
+  /api/sessions:
     post:
       operationId: createSession
       tags: [sessions]
@@ -104,7 +104,7 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/sessions/current:
+  /api/sessions/current:
     patch:
       operationId: refreshCurrentSession
       tags: [sessions]
@@ -135,6 +135,8 @@ paths:
       tags: [sessions]
       x-apifox-folder: platform-java/auth
       summary: Logout current session
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
       responses:
         '204':
           description: Session deleted
@@ -142,13 +144,14 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/teams:
+  /api/teams:
     get:
       operationId: listTeams
       tags: [teams]
       x-apifox-folder: platform-java/team
       summary: List teams
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
         - $ref: '#/components/parameters/Sort'
@@ -171,6 +174,7 @@ paths:
       x-apifox-folder: platform-java/team
       summary: Create a team
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -198,13 +202,14 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/teams/{teamId}:
+  /api/teams/{teamId}:
     get:
       operationId: getTeam
       tags: [teams]
       x-apifox-folder: platform-java/team
       summary: Get a team
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/TeamId'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
@@ -233,6 +238,7 @@ paths:
       x-apifox-folder: platform-java/team
       summary: Update a team
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/TeamId'
       requestBody:
         required: true
@@ -263,6 +269,7 @@ paths:
       x-apifox-folder: platform-java/team
       summary: Delete a team
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/TeamId'
       responses:
         '204':
@@ -275,13 +282,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/teams/{teamId}/invitations:
+  /api/teams/{teamId}/invitations:
     post:
       operationId: createInvitation
       tags: [invitations]
       x-apifox-folder: platform-java/team
       summary: Generate an invitation code
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/TeamId'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -312,13 +320,14 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/team-memberships:
+  /api/team-memberships:
     post:
       operationId: createTeamMembership
       tags: [team-memberships]
       x-apifox-folder: platform-java/team
       summary: Join a team with an invitation code
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -348,13 +357,14 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/teams/{teamId}/members/{userId}:
+  /api/teams/{teamId}/members/{userId}:
     delete:
       operationId: deleteTeamMember
       tags: [teams]
       x-apifox-folder: platform-java/team
       summary: Remove a team member
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/TeamId'
         - $ref: '#/components/parameters/UserId'
       responses:
@@ -368,13 +378,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/projects:
+  /api/projects:
     get:
       operationId: listProjects
       tags: [projects]
       x-apifox-folder: platform-java/project
       summary: List projects
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
         - $ref: '#/components/parameters/Sort'
@@ -397,6 +408,7 @@ paths:
       x-apifox-folder: platform-java/project
       summary: Create a project
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -424,13 +436,14 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/projects/{projectId}:
+  /api/projects/{projectId}:
     get:
       operationId: getProject
       tags: [projects]
       x-apifox-folder: platform-java/project
       summary: Get a project
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
@@ -459,6 +472,7 @@ paths:
       x-apifox-folder: platform-java/project
       summary: Update a project
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/ProjectId'
       requestBody:
         required: true
@@ -489,6 +503,7 @@ paths:
       x-apifox-folder: platform-java/project
       summary: Delete a project
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/ProjectId'
       responses:
         '204':
@@ -501,13 +516,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/tasks:
+  /api/tasks:
     get:
       operationId: listTasks
       tags: [tasks]
       x-apifox-folder: platform-java/tasks
       summary: List tasks
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
         - $ref: '#/components/parameters/Sort'
@@ -538,6 +554,7 @@ paths:
       x-apifox-folder: platform-java/tasks
       summary: Start a task
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -567,13 +584,14 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/tasks/{taskId}:
+  /api/tasks/{taskId}:
     get:
       operationId: getTask
       tags: [tasks]
       x-apifox-folder: platform-java/tasks
       summary: Get a task
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
@@ -602,6 +620,7 @@ paths:
       x-apifox-folder: platform-java/tasks
       summary: Abort a task
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/TaskId'
       responses:
         '202':
@@ -618,13 +637,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/tasks/{taskId}/approvals:
+  /api/tasks/{taskId}/approvals:
     post:
       operationId: createTaskApproval
       tags: [approvals]
       x-apifox-folder: platform-java/approvals
       summary: Submit a human approval decision
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -657,13 +677,14 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/tasks/{taskId}/events:
+  /api/tasks/{taskId}/events:
     get:
       operationId: listTaskEvents
       tags: [events]
       x-apifox-folder: platform-java/events
       summary: List task events after a sequence cursor
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - $ref: '#/components/parameters/TaskId'
         - name: afterSeq
           in: query
@@ -694,13 +715,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/audit-events:
+  /api/audit-events:
     get:
       operationId: listAuditEvents
       tags: [audit-events]
       x-apifox-folder: platform-java/audit-events
       summary: List audit events
       parameters:
+        - $ref: '#/components/parameters/Authorization'
         - name: cursor
           in: query
           schema:
@@ -727,12 +749,14 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /api/v1/metrics/tasks:
+  /api/metrics/tasks:
     get:
       operationId: getTaskMetrics
       tags: [metrics]
       x-apifox-folder: platform-java/metrics
       summary: Get pre-aggregated task metrics
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
       responses:
         '200':
           description: Task metrics
@@ -746,7 +770,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '501':
           $ref: '#/components/responses/NotImplemented'
-  /mcp/{service}:
+  /api/mcp/{service}:
     post:
       operationId: postMcpService
       tags: [mcp]
@@ -789,7 +813,7 @@ paths:
           $ref: '#/components/responses/McpUpstreamError'
         '504':
           $ref: '#/components/responses/McpTimeout'
-  /mcp/llm:
+  /api/mcp/llm:
     post:
       operationId: postMcpLlm
       tags: [mcp]
@@ -823,6 +847,14 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    Authorization:
+      name: Authorization
+      in: header
+      required: true
+      description: 访问令牌请求头，值为 `Bearer {{accessToken}}`，由 Apifox 环境变量注入
+      example: Bearer {{accessToken}}
+      schema:
+        type: string
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -1018,15 +1050,10 @@ components:
     Session:
       type: object
       properties:
-        id:
-          type: string
         accessToken:
           type: string
         refreshToken:
           type: string
-        expiresAt:
-          type: string
-          format: date-time
     SessionCreate:
       type: object
       required: [email, password]
@@ -1065,11 +1092,9 @@ components:
           type: string
     TeamList:
       type: object
-      required: [total, totalPages, list]
+      required: [total, list]
       properties:
         total:
-          type: string
-        totalPages:
           type: string
         list:
           type: array
@@ -1078,10 +1103,6 @@ components:
     Invitation:
       type: object
       properties:
-        id:
-          type: string
-        teamId:
-          type: string
         code:
           type: string
         expiresAt:
@@ -1096,13 +1117,9 @@ components:
     TeamMembership:
       type: object
       properties:
-        id:
-          type: string
         teamId:
           type: string
         userId:
-          type: string
-        role:
           type: string
     TeamMembershipCreate:
       type: object
@@ -1145,11 +1162,9 @@ components:
           maxLength: 512
     ProjectList:
       type: object
-      required: [total, totalPages, list]
+      required: [total, list]
       properties:
         total:
-          type: string
-        totalPages:
           type: string
         list:
           type: array
@@ -1179,11 +1194,9 @@ components:
           type: string
     TaskList:
       type: object
-      required: [total, totalPages, list]
+      required: [total, list]
       properties:
         total:
-          type: string
-        totalPages:
           type: string
         list:
           type: array

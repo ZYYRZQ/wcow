@@ -54,7 +54,7 @@ class TraceContextWebFilterTest {
       org.springframework.test.web.reactive.server.EntityExchangeResult<String> first =
           client
               .get()
-              .uri("/api/v1/echo")
+              .uri("/echo")
               .exchange()
               .expectStatus()
               .isOk()
@@ -68,7 +68,7 @@ class TraceContextWebFilterTest {
       Assertions.assertEquals(generatedTraceId + ":1", first.getResponseBody());
       client
           .get()
-          .uri("/api/v1/echo")
+          .uri("/echo")
           .header(TraceConstant.TRACE_ID_HEADER, "t-java-1")
           .header(TraceConstant.TRACE_STEP_HEADER, "3")
           .exchange()
@@ -102,7 +102,7 @@ class TraceContextWebFilterTest {
       for (String step : List.of("x", "0", "-2", "99999999999999999999")) {
         client
             .get()
-            .uri("/api/v1/echo")
+            .uri("/echo")
             .header(TraceConstant.TRACE_ID_HEADER, "t-java-9")
             .header(TraceConstant.TRACE_STEP_HEADER, step)
             .exchange()
@@ -132,9 +132,9 @@ class TraceContextWebFilterTest {
   void accessLogLevelFollowsStatus() throws Exception {
     WebTestClient client = webTestClient();
     try (LogCapture capture = new LogCapture()) {
-      client.get().uri("/api/v1/status200").exchange().expectStatus().isOk();
-      client.get().uri("/api/v1/status404").exchange().expectStatus().isNotFound();
-      client.get().uri("/api/v1/status500").exchange().expectStatus().isEqualTo(500);
+      client.get().uri("/status200").exchange().expectStatus().isOk();
+      client.get().uri("/status404").exchange().expectStatus().isNotFound();
+      client.get().uri("/status500").exchange().expectStatus().isEqualTo(500);
       List<Map<String, Object>> logs = accessLogs(capture.lines());
       Assertions.assertEquals(3, logs.size());
       Assertions.assertEquals("INFO", logs.get(0).get("level"));
@@ -142,7 +142,7 @@ class TraceContextWebFilterTest {
       Assertions.assertEquals("ERROR", logs.get(2).get("level"));
       String firstMessage = String.valueOf(logs.get(0).get("message"));
       Assertions.assertTrue(firstMessage.contains("method=GET"));
-      Assertions.assertTrue(firstMessage.contains("path=/api/v1/status200"));
+      Assertions.assertTrue(firstMessage.contains("path=/status200"));
       Assertions.assertTrue(firstMessage.contains("status=200"));
       Assertions.assertTrue(firstMessage.contains("durationMs="));
       for (Map<String, Object> log : logs) {
@@ -165,7 +165,7 @@ class TraceContextWebFilterTest {
     try (LogCapture capture = new LogCapture()) {
       client
           .get()
-          .uri("/api/v1/health")
+          .uri("/health")
           .header(TraceConstant.TRACE_ID_HEADER, "t-1")
           .header(TraceConstant.TRACE_STEP_HEADER, "4")
           .exchange()
@@ -208,7 +208,7 @@ class TraceContextWebFilterTest {
      * @param exchange 当前请求响应交换对象
      * @return 形如 traceId:step 的响应体
      */
-    @GetMapping("/api/v1/echo")
+    @GetMapping("/echo")
     Mono<String> echo(ServerWebExchange exchange) {
       TraceContextDto trace = exchange.getAttribute(TraceConstant.TRACE_CONTEXT_ATTRIBUTE);
       return Mono.just(trace.traceId() + ":" + trace.step());
@@ -220,19 +220,19 @@ class TraceContextWebFilterTest {
   static class StatusController {
 
     /** 返回 200 响应。 */
-    @GetMapping("/api/v1/status200")
+    @GetMapping("/status200")
     ResponseEntity<String> status200() {
       return ResponseEntity.ok("ok");
     }
 
     /** 返回 404 响应。 */
-    @GetMapping("/api/v1/status404")
+    @GetMapping("/status404")
     ResponseEntity<String> status404() {
       return ResponseEntity.status(404).body("missing");
     }
 
     /** 返回 500 响应。 */
-    @GetMapping("/api/v1/status500")
+    @GetMapping("/status500")
     ResponseEntity<String> status500() {
       return ResponseEntity.status(500).body("error");
     }

@@ -43,7 +43,7 @@
 | `IDEMPOTENCY_CONFLICT` | 422 | false |
 
 - MCP 工具错误载体 `ErrorDto` 对应 `contracts/common/error.schema.json`：字段 `code`、`message`、`traceId`、`retryable`、`details`。
-- HTTP `/api/v1/**` 错误载体 `ProblemDto` 对应 `contracts/common/problem.schema.json`：遵循 RFC 9457，响应媒体类型 `application/problem+json`，必含 `type`、`title`、`status`、`detail`、`instance`，扩展成员 `code`、`traceId`、`retryable`、`details`；`type` 为 `https://wcow.local/errors/{kebab-case-code}`。
+- HTTP `/api/**` 错误载体 `ProblemDto` 对应 `contracts/common/problem.schema.json`：遵循 RFC 9457，响应媒体类型 `application/problem+json`，必含 `type`、`title`、`status`、`detail`、`instance`，扩展成员 `code`、`traceId`、`retryable`、`details`；`type` 为 `https://wcow.local/errors/{kebab-case-code}`。
 - 错误码枚举与 `ErrorCode.java` 及 `contracts.py` 中的 `ERROR_CODES` 保持一致，由 `ErrorCodeContractTest` 与 `wcow-tools check-contracts` 校验。
 
 ## 4. 事件六类
@@ -85,15 +85,15 @@
 
 ## 7. 契约测试要求
 
-- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则、`/api/v1/**` 引用 `problem.schema.json` 与 `/mcp/**` 引用 `error.schema.json`、PATCH 媒体类型 `application/merge-patch+json`、详情 GET 的 304 与 ETag、Idempotency-Key POST 的 422 响应与 `x-apifox-folder` 目录格式）、AsyncAPI。
+- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则、受保护操作必须声明 `Authorization` 请求头参数、`/api/**` 引用 `problem.schema.json` 与 `/api/mcp/**` 引用 `error.schema.json`、PATCH 媒体类型 `application/merge-patch+json`、详情 GET 的 304 与 ETag、Idempotency-Key POST 的 422 响应与 `x-apifox-folder` 目录格式）、AsyncAPI。
 - 各服务契约测试读取 `WCOW_CONTRACTS_DIR`（缺省相对路径 `../../contracts`），与生成清单做深度比较。
 - 服务 stub 必须返回统一 `ErrorDto` 文本，`code=NOT_IMPLEMENTED`；`platform-app` 未实现 HTTP 路径返回 501 `ProblemDto`。
 
 ## 8. MCP 协议版本
 
-- 统一版本：`2025-11-25`，覆盖 `platform-app` 的 `/mcp/{service}`、`/mcp/llm`、`mcp-code`、`mcp-sandbox` 与 `smoke` 冒烟客户端。
+- 统一版本：`2025-11-25`，覆盖 `platform-app` 的 `/api/mcp/{service}`、`/api/mcp/llm`、`mcp-code`、`mcp-sandbox` 与 `smoke` 冒烟客户端。
 - 入口规则：`initialize` 的 `params.protocolVersion` 必须等于 `2025-11-25`；其余请求头 `MCP-Protocol-Version` 必须等于 `2025-11-25`。
-- `platform-app`：校验入站版本，透传 `MCP-Protocol-Version`，版本不匹配返回 400 `INVALID_ARGUMENT`；`/mcp/llm` 的 `initialize` 返回 `2025-11-25`。
+- `platform-app`：校验入站版本，透传 `MCP-Protocol-Version`，版本不匹配返回 400 `INVALID_ARGUMENT`；`/api/mcp/llm` 的 `initialize` 返回 `2025-11-25`。
 - Go 服务端：`mcp-code` 通过 `mcp.ServerOptions.SupportedProtocolVersions` 仅保留 `2025-11-25`。
 - Rust 服务端：`mcp-sandbox` 的 `get_info()` 与 `supported_protocol_versions()` 仅保留 `2025-11-25`。
 - Python 服务端：`mcp-intel` 由 `platform-app` 入口统一拦截，不修改服务端代码。

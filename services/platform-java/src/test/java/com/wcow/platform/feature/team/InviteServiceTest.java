@@ -8,6 +8,8 @@ import com.wcow.platform.feature.team.dto.TeamMembershipCreateDto;
 import com.wcow.platform.feature.team.dto.TeamMembershipDto;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,7 +85,10 @@ class InviteServiceTest {
     InvitationDto invitation = inviteService.create(1L, 1L, new InvitationCreateDto(null));
     Assertions.assertEquals(8, invitation.code().length());
     Assertions.assertTrue(invitation.code().matches("^[A-HJ-NP-Z2-9]{8}$"));
-    Assertions.assertEquals("1", invitation.teamId());
+    Assertions.assertNotNull(invitation.expiresAt());
+    Assertions.assertEquals(
+        List.of("code", "expiresAt"),
+        Arrays.stream(InvitationDto.class.getRecordComponents()).map(c -> c.getName()).toList());
     ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
     Mockito.verify(valueOperations)
         .setIfAbsent(keyCaptor.capture(), Mockito.eq("1"), Mockito.eq(Duration.ofSeconds(86400)));
@@ -126,7 +131,7 @@ class InviteServiceTest {
     Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
   }
 
-  /** I5：加入成功后邀请码被删除且返回 member 角色。 */
+  /** I5：加入成功后邀请码被删除且返回成员关系。 */
   @Test
   void joinSuccessDeletesInviteCode() {
     Mockito.when(valueOperations.get("wcow:invite:ABCDEFGH")).thenReturn("1");
@@ -136,7 +141,11 @@ class InviteServiceTest {
     TeamMembershipDto membership = inviteService.join(2L, new TeamMembershipCreateDto("ABCDEFGH"));
     Assertions.assertEquals("1", membership.teamId());
     Assertions.assertEquals("2", membership.userId());
-    Assertions.assertEquals("member", membership.role());
+    Assertions.assertEquals(
+        List.of("teamId", "userId"),
+        Arrays.stream(TeamMembershipDto.class.getRecordComponents())
+            .map(c -> c.getName())
+            .toList());
     Mockito.verify(redisTemplate).delete("wcow:invite:ABCDEFGH");
     Mockito.verify(teamMemberMapper).insert(Mockito.any(TeamMemberEntity.class));
   }

@@ -83,7 +83,7 @@ public class AuthWebFilter implements WebFilter {
   @Override
   public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
     HttpMethod method = exchange.getRequest().getMethod();
-    String path = exchange.getRequest().getPath().value();
+    String path = exchange.getRequest().getPath().pathWithinApplication().value();
     String authorization = exchange.getRequest().getHeaders().getFirst(AUTHORIZATION);
     if (AuthPaths.isWhitelisted(method, path)) {
       tryParseIdentity(exchange, authorization, path);

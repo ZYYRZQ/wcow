@@ -30,7 +30,6 @@
 | 需求确认与改动边界（需求映射、改动分级、提问规则） | [docs/change-scope-spec.md](docs/change-scope-spec.md) |
 | 测试卫生规则 A1/A2/A3/HY1 与门禁 | [docs/test-maintenance-spec.md](docs/test-maintenance-spec.md) |
 | 真实环境接口验收与记录格式 | [docs/acceptance-spec.md](docs/acceptance-spec.md) |
-| HTTP 接口设计（RESTful、状态码、分页、错误、OpenAPI） | [docs/api-development-spec.md](docs/api-development-spec.md) |
 | 环境职责、Compose、env 变量、依赖与版本规则、日志级别实现、配置格式规则、CI 任务与镜像推送 | [docs/engineering-spec.md](docs/engineering-spec.md) |
 | 日志框架总体架构、契约字段、追踪传播、各服务实现结构、Vector/OpenObserve 配置与查询 | [docs/logging-spec.md](docs/logging-spec.md) |
 | Redis key 命名前缀、类型、TTL、淘汰策略与变更规范 | [docs/redis-key-spec.md](docs/redis-key-spec.md) |
@@ -48,7 +47,7 @@
 - 契约：四组契约、错误与事件结构、MCP 协议版本 `2025-11-25` 与生成文件，详见 [docs/contract-spec.md](docs/contract-spec.md)。
 - 测试与验收：TDD 顺序、定向测试、测试卫生门禁、真实环境验收，详见 [docs/plan-development-spec.md](docs/plan-development-spec.md)、[docs/test-maintenance-spec.md](docs/test-maintenance-spec.md)、[docs/acceptance-spec.md](docs/acceptance-spec.md)。
 - 日志与文档：统一 JSON 日志与追踪、模块文档与注释要求，详见 [docs/logging-spec.md](docs/logging-spec.md)、[docs/documentation-spec.md](docs/documentation-spec.md)。
-- Apifox 同步：接口新增、修改、删除完成后必须执行 `apifox sync` 并确认 `apifox check` 无差异，详见 [docs/api-development-spec.md](docs/api-development-spec.md)「Apifox 同步」。
+- Apifox 同步：接口新增、修改、删除完成后必须执行 `apifox sync` 并确认 `apifox check` 无差异；所有需要登录鉴权的接口契约必须引用 `components.parameters.Authorization`，`apifox sync` 会自动为其写入令牌提取与令牌失效自动刷新后置脚本。
 - Git 推送：任何情况下禁止执行 `git push` 或任何远程推送操作，只允许本地 `git add` 与 `git commit`，推送一律由用户手动执行；`.githooks/pre-push` 已加保护，仅交互终端手动推送放行，非交互环境拦截。
 
 ## 4. 配置与运行

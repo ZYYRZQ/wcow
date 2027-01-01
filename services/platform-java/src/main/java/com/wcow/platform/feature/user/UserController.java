@@ -18,7 +18,7 @@ import reactor.core.scheduler.Schedulers;
  * <p>提供免登录注册端点，阻塞的 BCrypt 计算与数据库写入统一在 boundedElastic 线程执行。
  */
 @RestController
-@RequestMapping("/api/v1/users")
+@RequestMapping("/users")
 public class UserController {
 
   /** 用户业务服务。 */
@@ -43,6 +43,6 @@ public class UserController {
   public Mono<ResponseEntity<UserDto>> create(@Valid @RequestBody UserCreateDto request) {
     return Mono.fromCallable(() -> userService.create(request))
         .subscribeOn(Schedulers.boundedElastic())
-        .map(user -> ResponseEntity.created(URI.create("/api/v1/users/" + user.id())).body(user));
+        .map(user -> ResponseEntity.created(URI.create("/api/users/" + user.id())).body(user));
   }
 }

@@ -62,7 +62,7 @@ public class TeamController {
    * @param exchange 当前请求响应交换对象
    * @return 200 团队分页结果
    */
-  @GetMapping("/api/v1/teams")
+  @GetMapping("/teams")
   public Mono<ResponseEntity<TeamListDto>> list(
       @RequestParam(defaultValue = "1") Integer page,
       @RequestParam(defaultValue = "10") Integer size,
@@ -83,13 +83,13 @@ public class TeamController {
    * @param exchange 当前请求响应交换对象
    * @return 201 与新团队
    */
-  @PostMapping("/api/v1/teams")
+  @PostMapping("/teams")
   public Mono<ResponseEntity<TeamDto>> create(
       @Valid @RequestBody TeamCreateDto request, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
     return Mono.fromCallable(() -> teamService.create(userId, request))
         .subscribeOn(Schedulers.boundedElastic())
-        .map(team -> ResponseEntity.created(URI.create("/api/v1/teams/" + team.id())).body(team));
+        .map(team -> ResponseEntity.created(URI.create("/api/teams/" + team.id())).body(team));
   }
 
   /**
@@ -99,7 +99,7 @@ public class TeamController {
    * @param exchange 当前请求响应交换对象
    * @return 200 团队详情
    */
-  @GetMapping("/api/v1/teams/{teamId}")
+  @GetMapping("/teams/{teamId}")
   public Mono<ResponseEntity<TeamDto>> get(@PathVariable long teamId, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
     return Mono.fromCallable(() -> teamService.get(userId, teamId))
@@ -115,7 +115,7 @@ public class TeamController {
    * @param exchange 当前请求响应交换对象
    * @return 200 更新后的团队
    */
-  @PatchMapping(value = "/api/v1/teams/{teamId}", consumes = "application/merge-patch+json")
+  @PatchMapping(value = "/teams/{teamId}", consumes = "application/merge-patch+json")
   public Mono<ResponseEntity<TeamDto>> update(
       @PathVariable long teamId,
       @Valid @RequestBody TeamUpdateDto request,
@@ -133,7 +133,7 @@ public class TeamController {
    * @param exchange 当前请求响应交换对象
    * @return 204 空响应
    */
-  @DeleteMapping("/api/v1/teams/{teamId}")
+  @DeleteMapping("/teams/{teamId}")
   public Mono<ResponseEntity<Void>> delete(@PathVariable long teamId, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
     return Mono.fromRunnable(() -> teamService.delete(userId, teamId))
@@ -149,7 +149,7 @@ public class TeamController {
    * @param exchange 当前请求响应交换对象
    * @return 201 与邀请码
    */
-  @PostMapping("/api/v1/teams/{teamId}/invitations")
+  @PostMapping("/teams/{teamId}/invitations")
   public Mono<ResponseEntity<InvitationDto>> createInvitation(
       @PathVariable long teamId,
       @Valid @RequestBody InvitationCreateDto request,
@@ -159,7 +159,7 @@ public class TeamController {
         .subscribeOn(Schedulers.boundedElastic())
         .map(invitation ->
             ResponseEntity.created(
-                    URI.create("/api/v1/teams/" + teamId + "/invitations/" + invitation.id()))
+                    URI.create("/api/teams/" + teamId + "/invitations/" + invitation.code()))
                 .body(invitation));
   }
 
@@ -170,7 +170,7 @@ public class TeamController {
    * @param exchange 当前请求响应交换对象
    * @return 201 与成员关系
    */
-  @PostMapping("/api/v1/team-memberships")
+  @PostMapping("/team-memberships")
   public Mono<ResponseEntity<TeamMembershipDto>> join(
       @Valid @RequestBody TeamMembershipCreateDto request, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
@@ -179,7 +179,7 @@ public class TeamController {
         .map(membership ->
             ResponseEntity.created(
                     URI.create(
-                        "/api/v1/teams/" + membership.teamId() + "/members/" + membership.userId()))
+                        "/api/teams/" + membership.teamId() + "/members/" + membership.userId()))
                 .body(membership));
   }
 
@@ -191,7 +191,7 @@ public class TeamController {
    * @param exchange 当前请求响应交换对象
    * @return 204 空响应
    */
-  @DeleteMapping("/api/v1/teams/{teamId}/members/{userId}")
+  @DeleteMapping("/teams/{teamId}/members/{userId}")
   public Mono<ResponseEntity<Void>> removeMember(
       @PathVariable long teamId, @PathVariable long userId, ServerWebExchange exchange) {
     long operatorId = requireSubject(exchange);
@@ -218,7 +218,7 @@ public class TeamController {
    * @return 团队列表载体
    */
   private static TeamListDto toListDto(PageDto<TeamDto> pageData) {
-    return new TeamListDto(pageData.total(), pageData.totalPages(), pageData.list());
+    return new TeamListDto(pageData.total(), pageData.list());
   }
 
   /**

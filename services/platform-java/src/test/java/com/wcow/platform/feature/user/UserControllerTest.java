@@ -31,7 +31,7 @@ class UserControllerTest {
     UserService service = Mockito.mock(UserService.class);
     client(service)
         .post()
-        .uri("/api/v1/users")
+        .uri("/users")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue(
             "{\"email\":\"a@b.com\",\"password\":\"password1\",\"displayName\":\""
@@ -52,7 +52,7 @@ class UserControllerTest {
     UserService service = Mockito.mock(UserService.class);
     client(service)
         .post()
-        .uri("/api/v1/users")
+        .uri("/users")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{\"email\":\"not-email\",\"password\":\"short\",\"displayName\":\"alice\"}")
         .exchange()
@@ -74,14 +74,14 @@ class UserControllerTest {
                 "8", "a@b.com", "alice", "2026-12-31T00:00:00Z"));
     client(service)
         .post()
-        .uri("/api/v1/users")
+        .uri("/users")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{\"email\":\"a@b.com\",\"password\":\"password1\",\"displayName\":\"alice\"}")
         .exchange()
         .expectStatus()
         .isCreated()
         .expectHeader()
-        .valueEquals("Location", "/api/v1/users/8")
+        .valueEquals("Location", "/api/users/8")
         .expectBody()
         .jsonPath("$.id")
         .isEqualTo("8");

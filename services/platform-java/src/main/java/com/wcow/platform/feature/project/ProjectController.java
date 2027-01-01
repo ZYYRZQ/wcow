@@ -31,7 +31,7 @@ import reactor.core.scheduler.Schedulers;
  * <p>全部接口需要登录，用户 id 从鉴权过滤器写入的 {@link SubjectContext} 读取； 阻塞的数据库调用统一通过 boundedElastic 线程包装。
  */
 @RestController
-@RequestMapping("/api/v1/projects")
+@RequestMapping("/projects")
 public class ProjectController {
 
   /** 项目业务服务。 */
@@ -94,7 +94,7 @@ public class ProjectController {
             })
         .subscribeOn(Schedulers.boundedElastic())
         .map(project ->
-            ResponseEntity.created(URI.create("/api/v1/projects/" + project.id())).body(project));
+            ResponseEntity.created(URI.create("/api/projects/" + project.id())).body(project));
   }
 
   /**
@@ -190,7 +190,7 @@ public class ProjectController {
    * @return 项目列表载体
    */
   private static ProjectListDto toListDto(PageDto<ProjectDto> pageData) {
-    return new ProjectListDto(pageData.total(), pageData.totalPages(), pageData.list());
+    return new ProjectListDto(pageData.total(), pageData.list());
   }
 
   /**

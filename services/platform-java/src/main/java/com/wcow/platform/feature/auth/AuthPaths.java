@@ -12,12 +12,11 @@ import org.springframework.util.StringUtils;
 public final class AuthPaths {
 
   /** 无需登录即可访问的路径集合，任意方法放行。 */
-  private static final Set<String> PATH_WHITELIST =
-      Set.of("/api/v1/health", "/actuator/health", "/mcp");
+  private static final Set<String> PATH_WHITELIST = Set.of("/health", "/actuator/health", "/mcp");
 
   /** 无需登录即可访问的「方法 + 路径」集合。 */
   private static final Set<String> PUBLIC_ENDPOINTS =
-      Set.of("POST /api/v1/users", "POST /api/v1/sessions", "PATCH /api/v1/sessions/current");
+      Set.of("POST /users", "POST /sessions", "PATCH /sessions/current");
 
   /** 私有构造，禁止实例化工具类。 */
   private AuthPaths() {}
@@ -26,7 +25,7 @@ public final class AuthPaths {
    * 判断请求是否命中鉴权白名单。
    *
    * @param method 请求方法
-   * @param path 请求路径
+   * @param path 应用内请求路径（不含统一前缀）
    * @return true 表示无需登录即可访问
    */
   public static boolean isWhitelisted(HttpMethod method, String path) {

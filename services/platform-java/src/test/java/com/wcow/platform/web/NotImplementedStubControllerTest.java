@@ -22,12 +22,12 @@ class NotImplementedStubControllerTest {
         .build();
   }
 
-  /** T12：GET /api/v1/tasks 返回 501 NOT_IMPLEMENTED 问题详情。 */
+  /** T12：GET /tasks 返回 501 NOT_IMPLEMENTED 问题详情。 */
   @Test
   void listTasksReturnsNotImplementedProblem() {
     webClient()
         .get()
-        .uri("/api/v1/tasks")
+        .uri("/tasks")
         .exchange()
         .expectStatus()
         .isEqualTo(501)
@@ -41,7 +41,7 @@ class NotImplementedStubControllerTest {
         .jsonPath("$.status")
         .isEqualTo(501)
         .jsonPath("$.instance")
-        .isEqualTo("/api/v1/tasks");
+        .isEqualTo("/tasks");
   }
 
   /** 其余未实现路径同样返回 501 问题详情。 */
@@ -50,7 +50,7 @@ class NotImplementedStubControllerTest {
     WebTestClient client = webClient();
     client
         .get()
-        .uri("/api/v1/audit-events")
+        .uri("/audit-events")
         .exchange()
         .expectStatus()
         .isEqualTo(501)
@@ -59,7 +59,7 @@ class NotImplementedStubControllerTest {
         .isEqualTo("NOT_IMPLEMENTED");
     client
         .get()
-        .uri("/api/v1/metrics/tasks")
+        .uri("/metrics/tasks")
         .exchange()
         .expectStatus()
         .isEqualTo(501)
@@ -68,7 +68,7 @@ class NotImplementedStubControllerTest {
         .isEqualTo("NOT_IMPLEMENTED");
     client
         .post()
-        .uri("/api/v1/tasks/1/approvals")
+        .uri("/tasks/1/approvals")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{}")
         .exchange()

@@ -111,8 +111,7 @@ public class TeamService implements ITeamService {
     }
     Page<TeamEntity> result = teamMapper.selectPage(new Page<>(page, size), wrapper);
     List<TeamDto> list = result.getRecords().stream().map(this::toDto).toList();
-    return new PageDto<>(
-        String.valueOf(result.getTotal()), String.valueOf(result.getPages()), list);
+    return new PageDto<>(String.valueOf(result.getTotal()), list);
   }
 
   /**

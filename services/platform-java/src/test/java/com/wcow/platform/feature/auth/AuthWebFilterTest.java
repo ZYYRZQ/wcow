@@ -66,7 +66,7 @@ class AuthWebFilterTest {
   void whitelistedPathWithoutTokenPasses() {
     client()
         .post()
-        .uri("/api/v1/users")
+        .uri("/users")
         .exchange()
         .expectStatus()
         .isOk()
@@ -80,7 +80,7 @@ class AuthWebFilterTest {
     EntityExchangeResult<byte[]> result =
         client()
             .get()
-            .uri("/api/v1/teams")
+            .uri("/teams")
             .exchange()
             .expectStatus()
             .isUnauthorized()
@@ -96,7 +96,7 @@ class AuthWebFilterTest {
     Assertions.assertEquals("UNAUTHENTICATED", body.get("title"));
     Assertions.assertEquals(401, body.get("status"));
     Assertions.assertEquals("未登录", body.get("detail"));
-    Assertions.assertEquals("/api/v1/teams", body.get("instance"));
+    Assertions.assertEquals("/teams", body.get("instance"));
     Assertions.assertEquals(traceId, body.get("traceId"));
     Assertions.assertEquals(false, body.get("retryable"));
   }
@@ -107,7 +107,7 @@ class AuthWebFilterTest {
     WebTestClient client = client();
     client
         .get()
-        .uri("/api/v1/health")
+        .uri("/health")
         .exchange()
         .expectStatus()
         .isOk()
@@ -135,7 +135,7 @@ class AuthWebFilterTest {
      *
      * @return 固定文本
      */
-    @GetMapping("/api/v1/teams")
+    @GetMapping("/teams")
     String teams() {
       return "teams-ok";
     }
@@ -145,7 +145,7 @@ class AuthWebFilterTest {
      *
      * @return 固定文本
      */
-    @PostMapping("/api/v1/users")
+    @PostMapping("/users")
     String users() {
       return "users-ok";
     }

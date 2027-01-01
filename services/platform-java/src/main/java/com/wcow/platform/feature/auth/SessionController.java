@@ -7,7 +7,6 @@ import com.wcow.platform.feature.auth.dto.TokenPairDto;
 import com.wcow.platform.feature.user.api.IUserService;
 import jakarta.validation.Valid;
 import java.net.URI;
-import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -26,7 +25,7 @@ import reactor.core.scheduler.Schedulers;
  * 与 {@link IUserService}。
  */
 @RestController
-@RequestMapping("/api/v1/sessions")
+@RequestMapping("/sessions")
 public class SessionController {
 
   /** 令牌前缀配置。 */
@@ -63,8 +62,7 @@ public class SessionController {
     return Mono.fromCallable(() -> userService.authenticate(request.email(), request.password()))
         .subscribeOn(Schedulers.boundedElastic())
         .flatMap(sessionService::generate)
-        .map(pair ->
-            ResponseEntity.created(URI.create("/api/v1/sessions/current")).body(toDto(pair)));
+        .map(pair -> ResponseEntity.created(URI.create("/api/sessions/current")).body(toDto(pair)));
   }
 
   /**
@@ -102,7 +100,6 @@ public class SessionController {
    * @return 会话响应载体
    */
   private static SessionDto toDto(TokenPairDto pair) {
-    String id = UUID.randomUUID().toString().replace("-", "");
-    return new SessionDto(id, pair.accessToken(), pair.refreshToken(), pair.expiresAt());
+    return new SessionDto(pair.accessToken(), pair.refreshToken());
   }
 }

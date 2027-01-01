@@ -1,6 +1,7 @@
 package com.wcow.platform.feature.project;
 
 import com.wcow.platform.common.context.SubjectContext;
+import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
 import com.wcow.platform.feature.project.dto.ProjectCreateDto;
@@ -9,6 +10,7 @@ import com.wcow.platform.feature.project.dto.ProjectUpdateDto;
 import com.wcow.platform.feature.team.api.ITeamService;
 import com.wcow.platform.web.PlatformExceptionHandler;
 import com.wcow.platform.web.TraceContextWebFilter;
+import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,12 +66,32 @@ class ProjectControllerTest {
         .build();
   }
 
+  /** L3：GET /projects 响应仅含 total、list，不包含 totalPages。 */
+  @Test
+  void listProjectsReturnsMinimalPageFields() {
+    Mockito.when(projectService.pageMyProjects(1L, 1, 10, null))
+        .thenReturn(new PageDto<>("0", List.of()));
+    webClient()
+        .get()
+        .uri("/projects")
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.total")
+        .isEqualTo("0")
+        .jsonPath("$.list")
+        .isEmpty()
+        .jsonPath("$.totalPages")
+        .doesNotExist();
+  }
+
   /** T1：PATCH 请求体为 application/json 返回 415 UNSUPPORTED_MEDIA_TYPE。 */
   @Test
   void patchWithJsonContentTypeReturnsUnsupportedMediaType() {
     webClient()
         .patch()
-        .uri("/api/v1/projects/5")
+        .uri("/projects/5")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{\"name\":\"new\"}")
         .exchange()
@@ -91,7 +113,7 @@ class ProjectControllerTest {
   void patchWithMergePatchContentTypeUpdatesProject() {
     webClient()
         .patch()
-        .uri("/api/v1/projects/5")
+        .uri("/projects/5")
         .contentType(MediaType.valueOf("application/merge-patch+json"))
         .bodyValue("{\"name\":\"new\"}")
         .exchange()
@@ -112,7 +134,7 @@ class ProjectControllerTest {
    */
   private static MockServerWebExchange exchangeWithUser(long userId) {
     MockServerWebExchange exchange =
-        MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/projects").build());
+        MockServerWebExchange.from(MockServerHttpRequest.get("/projects").build());
     SubjectContext.setSubject(exchange, userId);
     return exchange;
   }

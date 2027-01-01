@@ -138,7 +138,7 @@ docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose
 | 服务                  | 地址                                |
 | --------------------- | ----------------------------------- |
 | Web                   | http://localhost:3000               |
-| platform-app 健康检查 | http://localhost:8080/api/v1/health |
+| platform-app 健康检查 | http://localhost:8080/api/health |
 | platform-app MCP 代理 | http://localhost:8080/mcp/mcp-code  |
 | OpenObserve           | http://localhost:5080               |
 | RabbitMQ 管理台       | http://localhost:15672              |
@@ -373,7 +373,7 @@ ghcr.io/wcow/web:<git-sha>
 ## 7. 常见问题
 
 - **MCP 服务为什么宿主机访问不到？** 按架构约束，MCP 三服务只加入 `wcow-internal` 网络且不发布端口，必须通过 `platform-app:8080/mcp/{service}` 访问。
-- **为什么业务接口返回 404？** S1 只实现 `/api/v1/health`，其余业务路径只在 OpenAPI 中声明，尚未实现。
+- **为什么业务接口返回 404？** S1 只实现 `/api/health`，其余业务路径只在 OpenAPI 中声明，尚未实现。
 - **为什么 MCP 工具调用返回 `NOT_IMPLEMENTED`？** 三个 MCP 服务当前都是 stub，统一返回未实现错误。
 - **契约改动后怎么同步？** 修改 `contracts/mcp/tools/*.json` 后执行 `uv run --package wcow-repo-tools wcow-tools generate-stubs`，再运行 `generate-stubs --check`。
 - **dev 启动报缺少 `infra/secrets/openobserve.env`？** 按 4.2 dev 小节的前置步骤先生成凭据文件。

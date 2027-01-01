@@ -92,7 +92,7 @@ class IdempotencyWebFilterTest {
     WebTestClient client = client(controller, valueOperations);
     client
         .post()
-        .uri("/api/v1/teams")
+        .uri("/teams")
         .header("Idempotency-Key", "key-1")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{\"name\":\"team\"}")
@@ -102,13 +102,13 @@ class IdempotencyWebFilterTest {
         .expectHeader()
         .doesNotExist("Idempotency-Replayed")
         .expectHeader()
-        .valueEquals("Location", "/api/v1/teams/1")
+        .valueEquals("Location", "/api/teams/1")
         .expectBody()
         .jsonPath("$.id")
         .isEqualTo("1");
     client
         .post()
-        .uri("/api/v1/teams")
+        .uri("/teams")
         .header("Idempotency-Key", "key-1")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{\"name\":\"team\"}")
@@ -118,7 +118,7 @@ class IdempotencyWebFilterTest {
         .expectHeader()
         .valueEquals("Idempotency-Replayed", "true")
         .expectHeader()
-        .valueEquals("Location", "/api/v1/teams/1")
+        .valueEquals("Location", "/api/teams/1")
         .expectBody()
         .jsonPath("$.name")
         .isEqualTo("team");
@@ -135,7 +135,7 @@ class IdempotencyWebFilterTest {
     WebTestClient client = client(controller, valueOperations);
     client
         .post()
-        .uri("/api/v1/teams")
+        .uri("/teams")
         .header("Idempotency-Key", "key-conflict")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{\"name\":\"team\"}")
@@ -144,7 +144,7 @@ class IdempotencyWebFilterTest {
         .isCreated();
     client
         .post()
-        .uri("/api/v1/teams")
+        .uri("/teams")
         .header("Idempotency-Key", "key-conflict")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{\"name\":\"other\"}")
@@ -170,7 +170,7 @@ class IdempotencyWebFilterTest {
     WebTestClient client = client(controller, valueOperations);
     client
         .post()
-        .uri("/api/v1/teams")
+        .uri("/teams")
         .header("Idempotency-Key", "key-hash")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{\"name\":\"team\"}")
@@ -195,7 +195,7 @@ class IdempotencyWebFilterTest {
     WebTestClient client = client(controller, valueOperations);
     client
         .post()
-        .uri("/api/v1/teams")
+        .uri("/teams")
         .header("Idempotency-Key", "bad key!")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{}")
@@ -224,10 +224,10 @@ class IdempotencyWebFilterTest {
      * @param body 请求体
      * @return 201 与固定团队载体
      */
-    @PostMapping("/api/v1/teams")
+    @PostMapping("/teams")
     ResponseEntity<TeamDto> create(@RequestBody String body) {
       counter.incrementAndGet();
-      return ResponseEntity.created(URI.create("/api/v1/teams/1"))
+      return ResponseEntity.created(URI.create("/api/teams/1"))
           .body(new TeamDto("1", "team", "2026-12-31T00:00:00Z"));
     }
   }

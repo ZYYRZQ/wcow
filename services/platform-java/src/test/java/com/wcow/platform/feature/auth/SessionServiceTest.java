@@ -94,6 +94,11 @@ class SessionServiceTest {
   void generateWritesVersionWithSevenDayTtl() {
     TokenPairDto pair = sessionService.generate(USER_ID).block();
     Assertions.assertNotNull(pair);
+    Assertions.assertEquals(
+        List.of("accessToken", "refreshToken"),
+        java.util.Arrays.stream(TokenPairDto.class.getRecordComponents())
+            .map(component -> component.getName())
+            .toList());
     ArgumentCaptor<String> valueCaptor = ArgumentCaptor.forClass(String.class);
     Mockito.verify(valueOperations)
         .set(

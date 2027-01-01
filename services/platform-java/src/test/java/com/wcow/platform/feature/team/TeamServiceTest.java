@@ -8,6 +8,7 @@ import com.wcow.platform.feature.team.dto.TeamDto;
 import com.wcow.platform.feature.team.dto.TeamUpdateDto;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -194,6 +195,19 @@ class TeamServiceTest {
     PageDto<TeamDto> result = teamService.pageMyTeams(1L, 1, 10, "name");
     Assertions.assertEquals("0", result.total());
     Assertions.assertTrue(result.list().isEmpty());
+  }
+
+  /** L4：PageDto 仅包含 total、list 两个字段。 */
+  @Test
+  void pageDtoContainsOnlyTotalAndList() {
+    PageDto<TeamDto> page = new PageDto<>("0", List.of());
+    Assertions.assertEquals(
+        List.of("total", "list"),
+        Arrays.stream(PageDto.class.getRecordComponents())
+            .map(component -> component.getName())
+            .toList());
+    Assertions.assertEquals("0", page.total());
+    Assertions.assertTrue(page.list().isEmpty());
   }
 
   /** L1：分页与排序参数越界返回 400。 */

@@ -11,11 +11,11 @@
     "level": "INFO",
     "service": "platform-app",
     "logger": "com.wcow.platform.web.TraceContextWebFilter",
-    "message": "request completed method=GET path=/api/v1/health status=200 durationMs=12",
+    "message": "request completed method=GET path=/api/health status=200 durationMs=12",
     "traceId": "t-example-1",
     "step": 4,
     "method": "GET",
-    "path": "/api/v1/health",
+    "path": "/api/health",
     "status": 200,
     "durationMs": 12
   },

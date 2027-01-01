@@ -28,8 +28,8 @@ public class TraceContextWebFilter implements WebFilter {
 
   private static final Logger log = LoggerFactory.getLogger(TraceContextWebFilter.class);
 
-  /** 健康检查路径集合，命中且状态码小于 400 时跳过访问日志，避免容器探针日志噪声。 */
-  private static final Set<String> HEALTH_PATHS = Set.of("/api/v1/health", "/actuator/health");
+  /** 健康检查路径集合（应用内路径），命中且状态码小于 400 时跳过访问日志，避免容器探针日志噪声。 */
+  private static final Set<String> HEALTH_PATHS = Set.of("/health", "/actuator/health");
 
   /**
    * 解析追踪上下文并包裹下游调用链，响应完成后记录访问日志。
@@ -111,8 +111,9 @@ public class TraceContextWebFilter implements WebFilter {
     String method =
         exchange.getRequest().getMethod() == null ? "" : exchange.getRequest().getMethod().name();
     String path = exchange.getRequest().getPath().value();
+    String applicationPath = exchange.getRequest().getPath().pathWithinApplication().value();
     // 健康检查成功请求不记录访问日志，异常状态仍保留日志便于排障
-    if (status < 400 && HEALTH_PATHS.contains(path)) {
+    if (status < 400 && HEALTH_PATHS.contains(applicationPath)) {
       return;
     }
     String message =

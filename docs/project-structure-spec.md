@@ -59,16 +59,16 @@ wcow/
 
 | 服务 | 语言 | 端口 | 职责 |
 | --- | --- | --- | --- |
-| `platform-app` | Java | 8080 | 平台业务入口，健康检查、统一错误处理、`/mcp/{service}` 代理、错误归一化与 `/mcp/llm` 协议桩 |
+| `platform-app` | Java | 8080 | 平台业务入口，健康检查、统一错误处理、`/api/mcp/{service}` 代理、错误归一化与 `/api/mcp/llm` 协议桩 |
 | `orchestrator` | Python | 8000 | 任务编排，只暴露 `/health`，不直连 MCP |
 | `mcp-code` | Go | 9101 | 代码检索 MCP 工具清单与 stub |
 | `mcp-intel` | Python | 9102 | 代码理解 MCP 工具清单与 stub |
 | `mcp-sandbox` | Rust | 9103 | 沙箱执行 MCP 工具清单与 stub |
 | `web` | Next.js | 3000 | 前端事件流渲染 |
 
-- 编排层不直连 MCP，必须经 `platform-app:8080/mcp/{service}`。
+- 编排层不直连 MCP，必须经 `platform-app:8080/api/mcp/{service}`。
 - MCP 三服务仅加入内部网络，不映射宿主机端口。
-- 模型调用统一经 `platform-app:8080/mcp/llm` 的 `llm_chat`。
+- 模型调用统一经 `platform-app:8080/api/mcp/llm` 的 `llm_chat`。
 
 ## 3. 模块与包命名
 

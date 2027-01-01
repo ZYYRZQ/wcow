@@ -49,21 +49,21 @@ def test_c1_missing_local_endpoint_detected(
     _write_openapi(
         tmp_path,
         {
-            "/api/v1/alpha": {"get": {"summary": "Alpha"}},
-            "/api/v1/beta": {"post": {"summary": "Beta"}},
+            "/api/alpha": {"get": {"summary": "Alpha"}},
+            "/api/beta": {"post": {"summary": "Beta"}},
         },
     )
-    remote = {"paths": {"/api/v1/alpha": {"get": {"summary": "Alpha"}}}}
+    remote = {"paths": {"/api/alpha": {"get": {"summary": "Alpha"}}}}
     monkeypatch.setattr(apifox, "_request", _fake_export(remote))
     monkeypatch.chdir(tmp_path)
     diff = apifox.check_sync(tmp_path)
-    assert diff.missing == [("POST", "/api/v1/beta")]
+    assert diff.missing == [("POST", "/api/beta")]
     assert diff.extra == []
     assert diff.changed == []
     assert main(["apifox", "check"]) == 1
     output = capsys.readouterr().out
     assert '"missing"' in output
-    assert "/api/v1/beta" in output
+    assert "/api/beta" in output
 
 
 def test_c2_ignored_endpoint_not_reported_extra(
@@ -71,18 +71,18 @@ def test_c2_ignored_endpoint_not_reported_extra(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _set_credentials(monkeypatch)
-    _write_openapi(tmp_path, {"/api/v1/alpha": {"get": {"summary": "Alpha"}}})
+    _write_openapi(tmp_path, {"/api/alpha": {"get": {"summary": "Alpha"}}})
     remote = {
         "paths": {
-            "/api/v1/alpha": {"get": {"summary": "Alpha"}},
-            "/mcp/mcp-code": {"post": {"summary": "mcp-code"}},
-            "/api/v1/removed": {"get": {"summary": "Removed"}},
+            "/api/alpha": {"get": {"summary": "Alpha"}},
+            "/api/mcp/mcp-code": {"post": {"summary": "mcp-code"}},
+            "/api/removed": {"get": {"summary": "Removed"}},
         }
     }
     monkeypatch.setattr(apifox, "_request", _fake_export(remote))
     diff = apifox.check_sync(tmp_path)
-    assert ("POST", "/mcp/mcp-code") not in diff.extra
-    assert diff.extra == [("GET", "/api/v1/removed")]
+    assert ("POST", "/api/mcp/mcp-code") not in diff.extra
+    assert diff.extra == [("GET", "/api/removed")]
 
 
 def test_c3_changed_summary_detected(
@@ -90,11 +90,11 @@ def test_c3_changed_summary_detected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _set_credentials(monkeypatch)
-    _write_openapi(tmp_path, {"/api/v1/alpha": {"get": {"summary": "Local"}}})
-    remote = {"paths": {"/api/v1/alpha": {"get": {"summary": "Remote"}}}}
+    _write_openapi(tmp_path, {"/api/alpha": {"get": {"summary": "Local"}}})
+    remote = {"paths": {"/api/alpha": {"get": {"summary": "Remote"}}}}
     monkeypatch.setattr(apifox, "_request", _fake_export(remote))
     diff = apifox.check_sync(tmp_path)
-    assert diff.changed == [("GET", "/api/v1/alpha")]
+    assert diff.changed == [("GET", "/api/alpha")]
     assert diff.missing == []
     assert diff.extra == []
 
@@ -104,8 +104,8 @@ def test_c4_identical_spec_exits_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _set_credentials(monkeypatch)
-    _write_openapi(tmp_path, {"/api/v1/alpha": {"get": {"summary": "Alpha"}}})
-    remote = {"paths": {"/api/v1/alpha": {"get": {"summary": "Alpha"}}}}
+    _write_openapi(tmp_path, {"/api/alpha": {"get": {"summary": "Alpha"}}})
+    remote = {"paths": {"/api/alpha": {"get": {"summary": "Alpha"}}}}
     monkeypatch.setattr(apifox, "_request", _fake_export(remote))
     monkeypatch.chdir(tmp_path)
     diff = apifox.check_sync(tmp_path)
@@ -154,14 +154,81 @@ def test_c7_empty_paths_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "paths" in str(exc_info.value)
 
 
+def test_c9_sync_configures_endpoint_post_scripts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_credentials(monkeypatch)
+    _write_openapi(tmp_path, {"/api/alpha": {"get": {"summary": "Alpha"}}})
+    remote = {"paths": {"/api/alpha": {"get": {"summary": "Alpha"}}}}
+    items = [
+        {
+            "id": 1,
+            "method": "post",
+            "path": "/api/sessions",
+            "name": "Login",
+            "parameters": {"header": []},
+        },
+        {
+            "id": 2,
+            "method": "patch",
+            "path": "/api/sessions/current",
+            "name": "Refresh",
+            "parameters": {"header": []},
+        },
+        {
+            "id": 3,
+            "method": "get",
+            "path": "/api/teams",
+            "name": "List teams",
+            "parameters": {"header": [{"name": "Authorization"}]},
+        },
+        {
+            "id": 4,
+            "method": "get",
+            "path": "/api/health",
+            "name": "Health",
+            "parameters": {"header": []},
+        },
+    ]
+    updates: list[tuple[str, dict[str, Any]]] = []
+
+    def fake(
+        config: apifox.ApifoxConfig,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if "import-openapi" in path:
+            return {"data": {"counters": {"endpointUpdated": 1}}}
+        if "/http-apis?" in path:
+            return {"data": items if "page=1" in path else []}
+        if method == "PUT":
+            updates.append((path, body or {}))
+            return {"success": True}
+        return {"data": remote}
+
+    monkeypatch.setattr(apifox, "_request", fake)
+    monkeypatch.chdir(tmp_path)
+    assert main(["apifox", "sync"]) == 0
+    assert len(updates) == 3
+    by_path = dict(updates)
+    login = by_path["/api/v1/projects/9192505/http-apis/1"]
+    assert login["postProcessors"][0]["data"] == apifox.SESSION_EXTRACT_SCRIPT
+    refresh = by_path["/api/v1/projects/9192505/http-apis/2"]
+    assert refresh["postProcessors"][0]["data"] == apifox.SESSION_EXTRACT_SCRIPT
+    teams = by_path["/api/v1/projects/9192505/http-apis/3"]
+    assert teams["postProcessors"][0]["data"] == apifox.TOKEN_REFRESH_SCRIPT
+
+
 def test_c8_sync_runs_check_and_keeps_zero_exit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _set_credentials(monkeypatch)
-    _write_openapi(tmp_path, {"/api/v1/alpha": {"get": {"summary": "Alpha"}}})
-    remote = {"paths": {"/api/v1/alpha": {"get": {"summary": "Remote"}}}}
+    _write_openapi(tmp_path, {"/api/alpha": {"get": {"summary": "Alpha"}}})
+    remote = {"paths": {"/api/alpha": {"get": {"summary": "Remote"}}}}
 
     def fake(
         config: apifox.ApifoxConfig,
@@ -179,4 +246,4 @@ def test_c8_sync_runs_check_and_keeps_zero_exit(
     output = capsys.readouterr().out
     assert '"endpointCreated": 1' in output
     assert '"changed"' in output
-    assert "/api/v1/alpha" in output
+    assert "/api/alpha" in output

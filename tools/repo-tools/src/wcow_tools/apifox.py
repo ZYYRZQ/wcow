@@ -30,11 +30,67 @@ EXPORT_RETRY_INTERVAL = 2
 HTTP_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace"})
 IGNORE_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
     {
-        ("POST", "/mcp/mcp-code"),
-        ("POST", "/mcp/mcp-intel"),
-        ("POST", "/mcp/mcp-sandbox"),
+        ("POST", "/api/mcp/mcp-code"),
+        ("POST", "/api/mcp/mcp-intel"),
+        ("POST", "/api/mcp/mcp-sandbox"),
     }
 )
+# 登录与刷新接口后置脚本：2xx 响应时把令牌写入 Apifox 环境变量
+SESSION_EXTRACT_SCRIPT = """if (pm.response.code >= 200 && pm.response.code < 300) {
+  const json = pm.response.json();
+  if (json.accessToken && json.refreshToken) {
+    pm.environment.set("accessToken", json.accessToken);
+    pm.environment.set("refreshToken", json.refreshToken);
+    console.log("set accessToken: " + json.accessToken);
+  }
+}"""
+# 受保护接口后置脚本：令牌失效时使用 refreshToken 调用刷新接口并写回新令牌
+TOKEN_REFRESH_SCRIPT = """function needRefresh() {
+  if (pm.response.code == 401) {
+    return true;
+  }
+  if (pm.response.code == 403) {
+    try {
+      const body = pm.response.json();
+      return !!(body && body.code == "UNAUTHENTICATED");
+    } catch (e) {
+      return false;
+    }
+  }
+  return false;
+}
+if (needRefresh()) {
+  const refreshToken = pm.environment.get("refreshToken");
+  if (!refreshToken) {
+    console.log("缺少 refreshToken，无法自动刷新");
+  } else {
+    const baseUrl = pm.environment.get("baseUrl") || "http://localhost:8080";
+    pm.sendRequest({
+      url: baseUrl + "/api/sessions/current",
+      method: "PATCH",
+      header: {
+        "Content-Type": "application/merge-patch+json"
+      },
+      body: {
+        mode: "raw",
+        raw: JSON.stringify({ refreshToken: refreshToken })
+      }
+    }, function (err, res) {
+      if (err) {
+        console.log("刷新令牌请求异常: " + err.message);
+        return;
+      }
+      if (res.code != 200) {
+        console.log("刷新令牌失败 code=" + res.code + " body=" + res.text());
+        return;
+      }
+      const data = res.json();
+      pm.environment.set("accessToken", data.accessToken);
+      pm.environment.set("refreshToken", data.refreshToken);
+      console.log("令牌已刷新，请重新发送当前请求");
+    });
+  }
+}"""
 
 
 class ApifoxError(RuntimeError):
@@ -359,6 +415,95 @@ def add_endpoint(
     return created
 
 
+def _list_http_apis(config: ApifoxConfig) -> list[dict[str, Any]]:
+    """分页获取 Apifox 项目全部 HTTP 接口定义。
+
+    参数：
+        config: Apifox 访问配置。
+    返回：
+        HTTP 接口定义对象列表；接口不可用时返回空列表。
+    """
+    items: list[dict[str, Any]] = []
+    page = 1
+    while page <= 100:
+        payload = _request(
+            config,
+            "GET",
+            f"/api/v1/projects/{config.project_id}/http-apis?page={page}&pageSize=100",
+        )
+        data = payload.get("data")
+        if not isinstance(data, list) or not data:
+            break
+        items.extend(item for item in data if isinstance(item, dict))
+        page += 1
+    return items
+
+
+def _endpoint_payload(item: dict[str, Any], script: str) -> dict[str, Any]:
+    """构造更新接口定义的请求体，并写入指定后置脚本。
+
+    参数：
+        item: Apifox 远端接口定义对象。
+        script: 后置脚本内容。
+    返回：
+        更新接口定义的请求体。
+    """
+    payload: dict[str, Any] = {
+        "name": item.get("name"),
+        "method": item.get("method"),
+        "path": item.get("path"),
+        "folderId": item.get("folderId"),
+        "status": item.get("status"),
+        "description": item.get("description") or "",
+        "tags": item.get("tags") or [],
+        "parameters": item.get("parameters")
+        or {"path": [], "query": [], "header": [], "cookie": []},
+        "responses": item.get("responses") or [],
+        "preProcessors": item.get("preProcessors") or [],
+        "postProcessors": [_script_item(script, "postresponse")],
+    }
+    if item.get("requestBody"):
+        payload["requestBody"] = item["requestBody"]
+    return payload
+
+
+def configure_endpoint_scripts(config: ApifoxConfig) -> int:
+    """为登录/刷新接口写入令牌提取脚本，为受保护接口写入自动刷新脚本。
+
+    参数：
+        config: Apifox 访问配置。
+    返回：
+        成功更新的接口数量。
+    """
+    configured = 0
+    for item in _list_http_apis(config):
+        method = str(item.get("method", "")).lower()
+        path = str(item.get("path", ""))
+        script: str | None = None
+        if (method == "post" and path == "/api/sessions") or (
+            method == "patch" and path == "/api/sessions/current"
+        ):
+            script = SESSION_EXTRACT_SCRIPT
+        else:
+            parameters = item.get("parameters")
+            headers = parameters.get("header") if isinstance(parameters, dict) else None
+            if isinstance(headers, list) and any(
+                isinstance(header, dict) and header.get("name") == "Authorization"
+                for header in headers
+            ):
+                script = TOKEN_REFRESH_SCRIPT
+        if script is None or item.get("id") is None:
+            continue
+        _request(
+            config,
+            "PUT",
+            f"/api/v1/projects/{config.project_id}/http-apis/{item['id']}",
+            _endpoint_payload(item, script),
+        )
+        configured += 1
+    return configured
+
+
 def sync_openapi(
     repo_root: Path,
     *,
@@ -406,7 +551,9 @@ def sync_openapi(
         },
     )
     data = result.get("data")
-    return data if isinstance(data, dict) else {}
+    imported = data if isinstance(data, dict) else {}
+    imported["postScriptsConfigured"] = configure_endpoint_scripts(config)
+    return imported
 
 
 @dataclass(frozen=True)

@@ -12,7 +12,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
  */
 class HealthControllerTest {
 
-  /** 验证 /api/v1/health 返回 ok 状态与 platform-app 服务标识。 */
+  /** 验证 /health 返回 ok 状态与 platform-app 服务标识。 */
   @Test
   void healthReturnsOk() {
     WebTestClient client =
@@ -23,7 +23,7 @@ class HealthControllerTest {
 
     client
         .get()
-        .uri("/api/v1/health")
+        .uri("/health")
         .exchange()
         .expectStatus()
         .isOk()

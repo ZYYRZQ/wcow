@@ -3,6 +3,9 @@ spring:
   main:
     # 关闭启动 banner，避免向 stdout 输出非 JSON 行
     banner-mode: off
+  webflux:
+    # 统一接口前缀：所有接口实际路径为 /api/**，删除此项即可去掉前缀
+    base-path: /api
   datasource:
     # PostgreSQL 连接信息全部由环境变量提供，默认值对齐 Compose 内部网络服务名
     url: jdbc:postgresql://${POSTGRES_HOST:postgres}:${POSTGRES_PORT:5432}/${POSTGRES_DB:wcow}

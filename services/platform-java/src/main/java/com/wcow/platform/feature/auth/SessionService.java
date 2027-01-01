@@ -215,7 +215,7 @@ public class SessionService {
         jwtUtil.encode(
             new JwtUtil.Payload(subject, now, refreshExp, version),
             jwtProperties.getRefresh().getSecret());
-    return new TokenPairDto(accessToken, refreshToken, Instant.ofEpochSecond(accessExp).toString());
+    return new TokenPairDto(accessToken, refreshToken);
   }
 
   /**

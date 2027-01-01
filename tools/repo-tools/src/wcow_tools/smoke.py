@@ -282,7 +282,7 @@ def run(gateway_url: str, platform_url: str, web_url: str) -> list[str]:
     except Exception as error:  # noqa: BLE001
         failures.append(f"mcp-code read_file: {error}")
     try:
-        status, body = _http_get(f"{platform_url.rstrip('/')}/api/v1/health")
+        status, body = _http_get(f"{platform_url.rstrip('/')}/api/health")
         if status != 200:
             failures.append(f"platform health: expected 200, got {status}")
         elif json.loads(body).get("status") != "ok":

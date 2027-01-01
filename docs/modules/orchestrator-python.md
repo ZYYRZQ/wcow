@@ -90,5 +90,4 @@ uv run --package wcow-orchestrator pytest services/orchestrator-python/tests
 - [AGENTS.md](../../AGENTS.md)
 - [docs/project-structure-spec.md](../project-structure-spec.md)
 - [docs/logging-spec.md](../logging-spec.md)
-- [docs/api-development-spec.md](../api-development-spec.md)
 - 契约：`contracts/common/log.schema.json`

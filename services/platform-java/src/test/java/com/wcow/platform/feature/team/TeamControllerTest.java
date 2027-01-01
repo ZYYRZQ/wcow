@@ -59,7 +59,7 @@ class TeamControllerTest {
     EntityExchangeResult<byte[]> result =
         webClient()
             .get()
-            .uri("/api/v1/teams/10")
+            .uri("/teams/10")
             .exchange()
             .expectStatus()
             .isOk()
@@ -79,7 +79,7 @@ class TeamControllerTest {
     String etag =
         client
             .get()
-            .uri("/api/v1/teams/10")
+            .uri("/teams/10")
             .exchange()
             .expectStatus()
             .isOk()
@@ -90,7 +90,7 @@ class TeamControllerTest {
     Assertions.assertNotNull(etag);
     client
         .get()
-        .uri("/api/v1/teams/10")
+        .uri("/teams/10")
         .header("If-None-Match", etag)
         .exchange()
         .expectStatus()

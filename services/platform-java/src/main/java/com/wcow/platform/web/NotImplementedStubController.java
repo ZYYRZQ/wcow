@@ -31,7 +31,7 @@ public class NotImplementedStubController {
    * @param exchange 当前请求响应交换对象
    * @return 501 问题详情响应
    */
-  @GetMapping("/api/v1/tasks")
+  @GetMapping("/tasks")
   public Mono<ResponseEntity<ProblemDto>> listTasks(ServerWebExchange exchange) {
     return notImplemented(exchange);
   }
@@ -42,7 +42,7 @@ public class NotImplementedStubController {
    * @param exchange 当前请求响应交换对象
    * @return 501 问题详情响应
    */
-  @PostMapping("/api/v1/tasks")
+  @PostMapping("/tasks")
   public Mono<ResponseEntity<ProblemDto>> createTask(ServerWebExchange exchange) {
     return notImplemented(exchange);
   }
@@ -54,7 +54,7 @@ public class NotImplementedStubController {
    * @param exchange 当前请求响应交换对象
    * @return 501 问题详情响应
    */
-  @GetMapping("/api/v1/tasks/{taskId}")
+  @GetMapping("/tasks/{taskId}")
   public Mono<ResponseEntity<ProblemDto>> getTask(
       @PathVariable String taskId, ServerWebExchange exchange) {
     return notImplemented(exchange);
@@ -67,7 +67,7 @@ public class NotImplementedStubController {
    * @param exchange 当前请求响应交换对象
    * @return 501 问题详情响应
    */
-  @DeleteMapping("/api/v1/tasks/{taskId}")
+  @DeleteMapping("/tasks/{taskId}")
   public Mono<ResponseEntity<ProblemDto>> deleteTask(
       @PathVariable String taskId, ServerWebExchange exchange) {
     return notImplemented(exchange);
@@ -80,7 +80,7 @@ public class NotImplementedStubController {
    * @param exchange 当前请求响应交换对象
    * @return 501 问题详情响应
    */
-  @PostMapping("/api/v1/tasks/{taskId}/approvals")
+  @PostMapping("/tasks/{taskId}/approvals")
   public Mono<ResponseEntity<ProblemDto>> createTaskApproval(
       @PathVariable String taskId, ServerWebExchange exchange) {
     return notImplemented(exchange);
@@ -93,7 +93,7 @@ public class NotImplementedStubController {
    * @param exchange 当前请求响应交换对象
    * @return 501 问题详情响应
    */
-  @GetMapping("/api/v1/tasks/{taskId}/events")
+  @GetMapping("/tasks/{taskId}/events")
   public Mono<ResponseEntity<ProblemDto>> listTaskEvents(
       @PathVariable String taskId, ServerWebExchange exchange) {
     return notImplemented(exchange);
@@ -105,7 +105,7 @@ public class NotImplementedStubController {
    * @param exchange 当前请求响应交换对象
    * @return 501 问题详情响应
    */
-  @GetMapping("/api/v1/audit-events")
+  @GetMapping("/audit-events")
   public Mono<ResponseEntity<ProblemDto>> listAuditEvents(ServerWebExchange exchange) {
     return notImplemented(exchange);
   }
@@ -116,7 +116,7 @@ public class NotImplementedStubController {
    * @param exchange 当前请求响应交换对象
    * @return 501 问题详情响应
    */
-  @GetMapping("/api/v1/metrics/tasks")
+  @GetMapping("/metrics/tasks")
   public Mono<ResponseEntity<ProblemDto>> getTaskMetrics(ServerWebExchange exchange) {
     return notImplemented(exchange);
   }

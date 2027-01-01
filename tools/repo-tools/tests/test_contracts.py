@@ -85,7 +85,7 @@ def test_ct04b_problem_schema_valid() -> None:
         "title": "NOT_FOUND",
         "status": 404,
         "detail": "资源不存在",
-        "instance": "/api/v1/teams/1",
+        "instance": "/api/teams/1",
         "code": "NOT_FOUND",
         "traceId": "trace-1",
         "retryable": False,
@@ -176,7 +176,7 @@ def _write_minimal_openapi(tmp_path: Path, folder: Any = None) -> Path:
         "info": {"title": "Minimal", "version": "1.0.0"},
         "servers": [{"url": "http://localhost:8080"}],
         "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
-        "paths": {"/api/v1/health": {"get": operation}},
+        "paths": {"/api/health": {"get": operation}},
     }
     http_dir = tmp_path / "http"
     http_dir.mkdir(parents=True, exist_ok=True)
@@ -210,28 +210,28 @@ def test_ct17_openapi_apifox_folder_rules(tmp_path: Path) -> None:
 def test_ct15_openapi_path_rules() -> None:
     document = _load_openapi()
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/api/v1/tasks/{taskId}/abort"] = {
-        "delete": copy.deepcopy(mutated["paths"]["/api/v1/tasks/{taskId}"]["delete"])
+    mutated["paths"]["/api/tasks/{taskId}/abort"] = {
+        "delete": copy.deepcopy(mutated["paths"]["/api/tasks/{taskId}"]["delete"])
     }
     errors = check_openapi_restful(mutated)
-    assert any("/api/v1/tasks/{taskId}/abort" in error for error in errors)
+    assert any("/api/tasks/{taskId}/abort" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/api/v1/user"] = copy.deepcopy(
-        {"get": mutated["paths"]["/api/v1/teams/{teamId}"]["get"]}
+    mutated["paths"]["/api/user"] = copy.deepcopy(
+        {"get": mutated["paths"]["/api/teams/{teamId}"]["get"]}
     )
     errors = check_openapi_restful(mutated)
-    assert any("/api/v1/user" in error for error in errors)
+    assert any("/api/user" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/api/v1/teams/{teamId}/members/{userId}/roles"] = copy.deepcopy(
-        {"get": mutated["paths"]["/api/v1/teams/{teamId}"]["get"]}
+    mutated["paths"]["/api/teams/{teamId}/members/{userId}/roles"] = copy.deepcopy(
+        {"get": mutated["paths"]["/api/teams/{teamId}"]["get"]}
     )
     errors = check_openapi_restful(mutated)
     assert any("nesting depth" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/mcp/custom-action"] = {"post": copy.deepcopy(mutated["paths"]["/mcp/llm"]["post"])}
+    mutated["paths"]["/api/mcp/custom-action"] = {"post": copy.deepcopy(mutated["paths"]["/api/mcp/llm"]["post"])}
     assert check_openapi_restful(mutated) == []
 
 
@@ -239,22 +239,22 @@ def test_ct16_openapi_method_and_response_rules() -> None:
     document = _load_openapi()
 
     mutated = copy.deepcopy(document)
-    del mutated["paths"]["/api/v1/teams"]["post"]["responses"]["201"]
+    del mutated["paths"]["/api/teams"]["post"]["responses"]["201"]
     errors = check_openapi_restful(mutated)
-    assert any("/api/v1/teams post" in error for error in errors)
+    assert any("/api/teams post" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    del mutated["paths"]["/api/v1/teams"]["post"]["responses"]["201"]["headers"]
+    del mutated["paths"]["/api/teams"]["post"]["responses"]["201"]["headers"]
     errors = check_openapi_restful(mutated)
     assert any("Location" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    del mutated["paths"]["/api/v1/teams/{teamId}"]["delete"]["responses"]["204"]
+    del mutated["paths"]["/api/teams/{teamId}"]["delete"]["responses"]["204"]
     errors = check_openapi_restful(mutated)
     assert any("delete" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/api/v1/teams/{teamId}"]["get"]["requestBody"] = {
+    mutated["paths"]["/api/teams/{teamId}"]["get"]["requestBody"] = {
         "required": True,
         "content": {"application/json": {"schema": {"type": "object"}}},
     }
@@ -262,7 +262,7 @@ def test_ct16_openapi_method_and_response_rules() -> None:
     assert any("requestBody" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/api/v1/teams/{teamId}"]["get"]["responses"]["404"] = {
+    mutated["paths"]["/api/teams/{teamId}"]["get"]["responses"]["404"] = {
         "description": "missing error schema",
         "content": {"application/json": {"schema": {"type": "object"}}},
     }
@@ -274,31 +274,31 @@ def test_ct18_openapi_problem_contract_rules() -> None:
     document = _load_openapi()
 
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/api/v1/teams/{teamId}"]["patch"]["requestBody"]["content"] = {
+    mutated["paths"]["/api/teams/{teamId}"]["patch"]["requestBody"]["content"] = {
         "application/json": {"schema": {"type": "object"}}
     }
     errors = check_openapi_restful(mutated)
     assert any("merge-patch+json" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    del mutated["paths"]["/api/v1/teams/{teamId}"]["get"]["responses"]["304"]
+    del mutated["paths"]["/api/teams/{teamId}"]["get"]["responses"]["304"]
     errors = check_openapi_restful(mutated)
-    assert any("/api/v1/teams/{teamId} get" in error and "304" in error for error in errors)
+    assert any("/api/teams/{teamId} get" in error and "304" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/api/v1/teams/{teamId}"]["get"]["responses"]["304"] = {
+    mutated["paths"]["/api/teams/{teamId}"]["get"]["responses"]["304"] = {
         "description": "missing etag"
     }
     errors = check_openapi_restful(mutated)
-    assert any("/api/v1/teams/{teamId} get" in error and "ETag" in error for error in errors)
+    assert any("/api/teams/{teamId} get" in error and "ETag" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    del mutated["paths"]["/api/v1/teams"]["post"]["responses"]["422"]
+    del mutated["paths"]["/api/teams"]["post"]["responses"]["422"]
     errors = check_openapi_restful(mutated)
-    assert any("/api/v1/teams post" in error and "422" in error for error in errors)
+    assert any("/api/teams post" in error and "422" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/api/v1/teams/{teamId}"]["get"]["responses"]["404"] = {
+    mutated["paths"]["/api/teams/{teamId}"]["get"]["responses"]["404"] = {
         "description": "wrong schema",
         "content": {
             "application/problem+json": {
@@ -310,7 +310,7 @@ def test_ct18_openapi_problem_contract_rules() -> None:
     assert any("404" in error and "problem.schema.json" in error for error in errors)
 
     mutated = copy.deepcopy(document)
-    mutated["paths"]["/mcp/llm"]["post"]["responses"]["400"] = {
+    mutated["paths"]["/api/mcp/llm"]["post"]["responses"]["400"] = {
         "description": "wrong schema",
         "content": {
             "application/problem+json": {
@@ -319,8 +319,24 @@ def test_ct18_openapi_problem_contract_rules() -> None:
         },
     }
     errors = check_openapi_restful(mutated)
-    assert any("/mcp/llm post 400" in error and "error.schema.json" in error for error in errors)
+    assert any("/api/mcp/llm post 400" in error and "error.schema.json" in error for error in errors)
 
+    assert check_openapi_restful(document) == []
+
+
+def test_ct19_protected_operation_requires_authorization_parameter() -> None:
+    document = _load_openapi()
+    mutated = copy.deepcopy(document)
+    parameters = mutated["paths"]["/api/teams"]["get"]["parameters"]
+    mutated["paths"]["/api/teams"]["get"]["parameters"] = [
+        parameter
+        for parameter in parameters
+        if parameter.get("$ref") != "#/components/parameters/Authorization"
+    ]
+    errors = check_openapi_restful(mutated)
+    assert any(
+        "/api/teams get" in error and "Authorization" in error for error in errors
+    )
     assert check_openapi_restful(document) == []
 
 

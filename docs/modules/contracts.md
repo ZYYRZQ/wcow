@@ -57,7 +57,7 @@ contracts/
 - 校验入口：`uv run --package wcow-repo-tools wcow-tools check-contracts`，依次校验工具、错误、事件、日志、AsyncAPI、OpenAPI 六类规则，失败时 stderr 输出错误并返回 1。
 - 生成入口：`uv run --package wcow-repo-tools wcow-tools generate-stubs` 由 `contracts/mcp/tools/*.json` 生成四份工具清单（Go、Python、Rust 工具规格与 Java 网关工具目录 + `llm_chat` 描述符）；`--check` 只校验一致性不写盘。
 - 工具契约规则：文件名必须等于 `name`，工具名全局唯一，`service` 仅允许 `mcp-code`、`mcp-intel`、`mcp-sandbox`、`gateway`。
-- OpenAPI 规则：路径必须以 `/api/v1` 开头（`/mcp` 前缀除外），资源段小写 kebab-case 且使用复数（`current`、`health` 例外），静态资源段最多两层，禁止动词段；POST 需声明 201/202 且带 `Location` 头，DELETE 需声明 204/202，`/api/v1/**` 的 4xx/5xx 响应必须引用 `common/problem.schema.json` 且 `/mcp/**` 必须引用 `common/error.schema.json`，PATCH 请求体媒体类型必须为 `application/merge-patch+json`，单资源详情 GET 必须声明 304 与 ETag 响应头，携带 `Idempotency-Key` 的 POST 必须声明 422 响应，每个操作必须有 `operationId`、`tags`、`summary`、2xx 与 501 响应。
+- OpenAPI 规则：路径必须以 `/api` 开头（`/api/mcp` 前缀除外），资源段小写 kebab-case 且使用复数（`current`、`health` 例外），静态资源段最多两层，禁止动词段；受保护操作（未声明 `security: []`）必须声明 `Authorization` 请求头参数；POST 需声明 201/202 且带 `Location` 头，DELETE 需声明 204/202，`/api/**` 的 4xx/5xx 响应必须引用 `common/problem.schema.json` 且 `/api/mcp/**` 必须引用 `common/error.schema.json`，PATCH 请求体媒体类型必须为 `application/merge-patch+json`，单资源详情 GET 必须声明 304 与 ETag 响应头，携带 `Idempotency-Key` 的 POST 必须声明 422 响应，每个操作必须有 `operationId`、`tags`、`summary`、2xx 与 501 响应。
 
 ## 4. 配置项与环境变量
 
@@ -109,5 +109,4 @@ uv run --package wcow-repo-tools pytest tools/repo-tools/tests
 - [AGENTS.md](../../AGENTS.md)
 - [docs/contract-spec.md](../contract-spec.md)
 - [docs/logging-spec.md](../logging-spec.md)
-- [docs/api-development-spec.md](../api-development-spec.md)
 - 契约文件：`contracts/common/*.schema.json`、`contracts/mcp/tool.schema.json`、`contracts/events/*.schema.json`、`contracts/http/openapi.yaml`

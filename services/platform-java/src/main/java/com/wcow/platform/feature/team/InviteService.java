@@ -11,7 +11,6 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -106,11 +105,7 @@ public class InviteService {
               .opsForValue()
               .setIfAbsent(inviteKey(code), Long.toString(teamId), Duration.ofSeconds(ttlSeconds));
       if (Boolean.TRUE.equals(written)) {
-        return new InvitationDto(
-            UUID.randomUUID().toString().replace("-", ""),
-            String.valueOf(teamId),
-            code,
-            Instant.ofEpochSecond(expiresEpoch).toString());
+        return new InvitationDto(code, Instant.ofEpochSecond(expiresEpoch).toString());
       }
     }
     throw new PlatformException(ErrorCode.INTERNAL, "生成邀请码失败");
@@ -156,11 +151,7 @@ public class InviteService {
       throw new PlatformException(ErrorCode.CONFLICT, "已是团队成员");
     }
     redisTemplate.delete(key);
-    return new TeamMembershipDto(
-        UUID.randomUUID().toString().replace("-", ""),
-        String.valueOf(teamId),
-        String.valueOf(userId),
-        "member");
+    return new TeamMembershipDto(String.valueOf(teamId), String.valueOf(userId));
   }
 
   /**

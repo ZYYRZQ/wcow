@@ -317,6 +317,30 @@ def _has_idempotency_key(openapi: dict[str, Any], operation: dict[str, Any]) -> 
     return False
 
 
+def _has_authorization_header(openapi: dict[str, Any], operation: dict[str, Any]) -> bool:
+    """判断操作是否声明了 Authorization 请求头参数。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象，用于解析参数 ``$ref``。
+        operation: 操作定义对象。
+    返回：
+        存在名称为 Authorization 的 header 参数时返回 True。
+    """
+    parameters = operation.get("parameters") or []
+    if not isinstance(parameters, list):
+        return False
+    for parameter in parameters:
+        if isinstance(parameter, dict) and "$ref" in parameter:
+            parameter = _resolve_local_ref(openapi, str(parameter["$ref"]))
+        if (
+            isinstance(parameter, dict)
+            and parameter.get("name") == "Authorization"
+            and parameter.get("in") == "header"
+        ):
+            return True
+    return False
+
+
 def _is_detail_path(path: str) -> bool:
     """判断路径是否为单资源详情路径，即最后一个路径段是路径参数。
 
@@ -363,13 +387,13 @@ def _check_path(path: str) -> list[str]:
     """
     errors: list[str] = []
     # MCP 协议端点不纳入 RESTful 规范约束
-    if path.startswith("/mcp"):
+    if path.startswith("/api/mcp"):
         return errors
-    if not path.startswith("/api/v1/") and path != "/api/v1":
-        errors.append(f"paths {path}: must start with /api/v1")
+    if not path.startswith("/api/") and path != "/api":
+        errors.append(f"paths {path}: must start with /api")
         return errors
     # 去掉前缀后按 / 切分为路径段，忽略空段
-    remainder = path[len("/api/v1") :].strip("/")
+    remainder = path[len("/api") :].strip("/")
     segments = [segment for segment in remainder.split("/") if segment]
     static_segments: list[str] = []
     for segment in segments:
@@ -409,9 +433,16 @@ def _check_operation(
     if not isinstance(responses, dict):
         return [f"paths {path} {method}: responses must be an object"]
     # MCP 协议端点不纳入 RESTful 规范约束，但错误响应仍必须引用 MCP 错误 schema
-    if path.startswith("/mcp"):
+    if path.startswith("/api/mcp"):
         return _check_error_responses(openapi, path, method, responses, ERROR_SCHEMA_SUFFIX)
     keys = {str(key) for key in responses}
+    # 需要鉴权的操作必须声明 Authorization 请求头参数，保证 Apifox 同步时能自动挂载令牌与刷新脚本
+    security = operation.get("security")
+    requires_auth = not (isinstance(security, list) and len(security) == 0)
+    if requires_auth and not _has_authorization_header(openapi, operation):
+        errors.append(
+            f"paths {path} {method}: protected operation must declare Authorization header parameter"
+        )
     if method == "get" and "requestBody" in operation:
         errors.append(f"paths {path} get: requestBody is not allowed")
     if method == "get" and _is_detail_path(path):

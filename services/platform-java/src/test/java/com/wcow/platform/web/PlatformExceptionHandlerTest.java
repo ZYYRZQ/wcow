@@ -52,7 +52,7 @@ class PlatformExceptionHandlerTest {
    */
   private MockServerWebExchange exchangeWithTrace(String traceId, long step) {
     MockServerWebExchange exchange =
-        MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/test").build());
+        MockServerWebExchange.from(MockServerHttpRequest.get("/test").build());
     exchange
         .getAttributes()
         .put(TraceConstant.TRACE_CONTEXT_ATTRIBUTE, new TraceContextDto(traceId, step));
@@ -80,7 +80,7 @@ class PlatformExceptionHandlerTest {
       Assertions.assertEquals("NOT_FOUND", body.code());
       Assertions.assertEquals(404, body.status());
       Assertions.assertEquals("任务不存在", body.detail());
-      Assertions.assertEquals("/api/v1/test", body.instance());
+      Assertions.assertEquals("/test", body.instance());
       Assertions.assertFalse(body.retryable());
       Assertions.assertEquals("t-java-err", body.traceId());
       Assertions.assertTrue(errorLogs(capture.lines()).isEmpty());
@@ -213,7 +213,7 @@ class PlatformExceptionHandlerTest {
 
     client
         .post()
-        .uri("/api/v1/test/validate")
+        .uri("/test/validate")
         .contentType(MediaType.APPLICATION_JSON)
         .bodyValue("{}")
         .exchange()
@@ -236,7 +236,7 @@ class PlatformExceptionHandlerTest {
   @Test
   void missingTraceAttributeFallsBackToGeneratedTraceId() throws Exception {
     MockServerWebExchange exchange =
-        MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/test").build());
+        MockServerWebExchange.from(MockServerHttpRequest.get("/test").build());
     try (LogCapture capture = new LogCapture()) {
       ResponseEntity<ProblemDto> response =
           handler.handleUnexpected(new IllegalStateException("boom"), exchange);
@@ -281,7 +281,7 @@ class PlatformExceptionHandlerTest {
      * @param request 请求体，name 字段不能为空白
      * @return 回显 name 字段
      */
-    @PostMapping("/api/v1/test/validate")
+    @PostMapping("/test/validate")
     Mono<Map<String, String>> validate(@Valid @RequestBody ValidateRequest request) {
       return Mono.just(Map.of("name", request.name()));
     }
