@@ -146,6 +146,12 @@ gateway / web / logging ──> common
 - 禁止 `import static` 引入常量；常量以 `XxxConstant.NAME` 引用。
 - 接口与类不得保留无引用接口；单一实现且无跨模块调用不建接口。
 - 代码与注释禁止出现未定内容（`待确认`、`待补充`、`TODO`）。
+- SQL 编写：条件构造统一 `LambdaQueryWrapper`、`LambdaUpdateWrapper` 或 `Wrappers.lambdaQuery()`、`Wrappers.lambdaUpdate()`，列名使用方法引用 `Entity::getXxx`，禁止 `QueryWrapper`、`UpdateWrapper` 与字符串列名重载。
+- SQL 编写：禁止 `inSql`、`notInSql`、`apply`、`last`、`exists`、`notExists`、`having` 字符串 SQL 片段方法，禁止在 Service 拼接 SQL 字符串。
+- SQL 编写：子查询改为先以 Lambda 条件查询 id 集合，再以 `in(SFunction, Collection)` 查询，集合为空直接返回空结果不执行查询。
+- SQL 编写：排序统一 `orderBy(boolean condition, boolean isAsc, SFunction column)`，禁止字符串列名排序。
+- SQL 编写：Mapper 自定义 SQL 仅允许 `#{...}` 参数绑定，禁止 `${...}` 与字符串拼接，多表、聚合、子查询写入 Mapper 注解或 XML。
+- SQL 编写：以上约束由 `ArchitectureTest#sqlWrappersUseLambdaAndNoStringSql` 门禁校验，命中即测试失败。
 
 ### 7.2 其他语言
 

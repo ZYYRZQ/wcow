@@ -1,7 +1,6 @@
 package com.wcow.platform.feature.project;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
@@ -15,6 +14,7 @@ import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 /**
@@ -66,29 +66,24 @@ public class ProjectService implements IProjectService {
   }
 
   /**
-   * 分页查询当前用户所属团队的项目。
+   * 分页查询指定团队集合下的项目。
    *
-   * @param userId 当前用户 id
+   * @param teamIds 团队 id 集合
    * @param page 页码，最小 1
    * @param size 每页条数，1 到 100
    * @param sort 排序参数，仅允许 name / -name
    * @return 项目分页结果
    */
-  public PageDto<ProjectDto> pageMyProjects(long userId, int page, int size, String sort) {
+  public PageDto<ProjectDto> pageMyProjects(List<Long> teamIds, int page, int size, String sort) {
     validatePage(page, size);
     boolean descending = resolveDescending(sort);
-    QueryWrapper<ProjectEntity> wrapper = new QueryWrapper<>();
-    String subQuery =
-        "SELECT id FROM teams WHERE creator_id = "
-            + userId
-            + " UNION SELECT team_id FROM team_members WHERE user_id = "
-            + userId;
-    wrapper.inSql("team_id", subQuery);
-    if (descending) {
-      wrapper.orderByDesc("name");
-    } else {
-      wrapper.orderByAsc("name");
+    if (CollectionUtils.isEmpty(teamIds)) {
+      return new PageDto<>("0", List.of());
     }
+    LambdaQueryWrapper<ProjectEntity> wrapper =
+        new LambdaQueryWrapper<ProjectEntity>()
+            .in(ProjectEntity::getTeamId, teamIds)
+            .orderBy(true, !descending, ProjectEntity::getName);
     Page<ProjectEntity> result = projectMapper.selectPage(new Page<>(page, size), wrapper);
     List<ProjectDto> list = result.getRecords().stream().map(this::toDto).toList();
     return new PageDto<>(String.valueOf(result.getTotal()), list);

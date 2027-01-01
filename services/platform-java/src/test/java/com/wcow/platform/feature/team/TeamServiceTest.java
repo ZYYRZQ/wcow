@@ -1,5 +1,8 @@
 package com.wcow.platform.feature.team;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
@@ -10,7 +13,9 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -48,6 +53,14 @@ class TeamServiceTest {
 
   /** 被测团队服务。 */
   private TeamService teamService;
+
+  /** 初始化 MyBatis-Plus 实体元数据缓存，供 LambdaQueryWrapper 解析列名。 */
+  @BeforeAll
+  static void initTableInfo() {
+    MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+    TableInfoHelper.initTableInfo(assistant, TeamEntity.class);
+    TableInfoHelper.initTableInfo(assistant, TeamMemberEntity.class);
+  }
 
   /** 初始化公共测试依赖。 */
   @BeforeEach
@@ -185,16 +198,68 @@ class TeamServiceTest {
     Mockito.verifyNoInteractions(projectService);
   }
 
-  /** 分页查询成员团队返回空页结果。 */
+  /** 分页查询成员团队返回空页结果且不执行分页查询。 */
   @Test
-  @SuppressWarnings("unchecked")
   void pageMyTeamsReturnsEmptyPage() {
-    com.baomidou.mybatisplus.extension.plugins.pagination.Page<TeamEntity> page =
-        new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 10);
-    Mockito.when(teamMapper.selectPage(Mockito.any(), Mockito.any())).thenReturn(page);
+    Mockito.when(teamMemberMapper.selectList(Mockito.any())).thenReturn(List.of());
+    Mockito.when(teamMapper.selectList(Mockito.any())).thenReturn(List.of());
     PageDto<TeamDto> result = teamService.pageMyTeams(1L, 1, 10, "name");
     Assertions.assertEquals("0", result.total());
     Assertions.assertTrue(result.list().isEmpty());
+    Mockito.verify(teamMapper, Mockito.never()).selectPage(Mockito.any(), Mockito.any());
+  }
+
+  /** 成员团队非空时分页查询返回团队分页结果。 */
+  @Test
+  @SuppressWarnings("unchecked")
+  void pageMyTeamsReturnsPagedTeams() {
+    TeamMemberEntity membership = new TeamMemberEntity();
+    membership.setTeamId(10L);
+    membership.setUserId(2L);
+    Mockito.when(teamMemberMapper.selectList(Mockito.any())).thenReturn(List.of(membership));
+    Mockito.when(teamMapper.selectList(Mockito.any())).thenReturn(List.of(team(10L, 1L)));
+    com.baomidou.mybatisplus.extension.plugins.pagination.Page<TeamEntity> page =
+        new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 10);
+    page.setRecords(List.of(team(10L, 1L)));
+    page.setTotal(1L);
+    Mockito.when(teamMapper.selectPage(Mockito.any(), Mockito.any())).thenReturn(page);
+    PageDto<TeamDto> result = teamService.pageMyTeams(2L, 1, 10, "-name");
+    Assertions.assertEquals("1", result.total());
+    Assertions.assertEquals(1, result.list().size());
+    Assertions.assertEquals("10", result.list().get(0).id());
+    Mockito.verify(teamMapper).selectPage(Mockito.any(), Mockito.any());
+  }
+
+  /** listTeamIdsByUser 在成员集合为空时仅按创建者查询团队 id。 */
+  @Test
+  @SuppressWarnings("unchecked")
+  void listTeamIdsByUserWithoutMembershipReturnsCreatedTeams() {
+    Mockito.when(teamMemberMapper.selectList(Mockito.any())).thenReturn(List.of());
+    Mockito.when(teamMapper.selectList(Mockito.any())).thenReturn(List.of(team(1L, 1L)));
+    List<Long> teamIds = teamService.listTeamIdsByUser(1L);
+    Assertions.assertEquals(List.of(1L), teamIds);
+    ArgumentCaptor<LambdaQueryWrapper<TeamEntity>> captor =
+        ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+    Mockito.verify(teamMapper).selectList(captor.capture());
+    Assertions.assertFalse(captor.getValue().getSqlSegment().contains("OR"));
+  }
+
+  /** listTeamIdsByUser 在成员集合非空时返回创建团队与成员团队的并集 id。 */
+  @Test
+  @SuppressWarnings("unchecked")
+  void listTeamIdsByUserWithMembershipReturnsUnion() {
+    TeamMemberEntity membership = new TeamMemberEntity();
+    membership.setTeamId(10L);
+    membership.setUserId(1L);
+    Mockito.when(teamMemberMapper.selectList(Mockito.any())).thenReturn(List.of(membership));
+    Mockito.when(teamMapper.selectList(Mockito.any()))
+        .thenReturn(List.of(team(1L, 1L), team(10L, 2L)));
+    List<Long> teamIds = teamService.listTeamIdsByUser(1L);
+    Assertions.assertEquals(List.of(1L, 10L), teamIds);
+    ArgumentCaptor<LambdaQueryWrapper<TeamEntity>> captor =
+        ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+    Mockito.verify(teamMapper).selectList(captor.capture());
+    Assertions.assertTrue(captor.getValue().getSqlSegment().contains("OR"));
   }
 
   /** L4：PageDto 仅包含 total、list 两个字段。 */

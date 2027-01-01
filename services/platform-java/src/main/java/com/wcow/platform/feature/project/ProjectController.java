@@ -12,6 +12,7 @@ import com.wcow.platform.feature.project.dto.ProjectUpdateDto;
 import com.wcow.platform.feature.team.api.ITeamService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -71,7 +72,11 @@ public class ProjectController {
     int pageValue = page == null ? 1 : page;
     int sizeValue = size == null ? 10 : size;
     return RespUtil.ok(
-        RespUtil.call(() -> projectService.pageMyProjects(userId, pageValue, sizeValue, sort))
+        RespUtil.call(
+                () -> {
+                  List<Long> teamIds = teamService.listTeamIdsByUser(userId);
+                  return projectService.pageMyProjects(teamIds, pageValue, sizeValue, sort);
+                })
             .map(ProjectController::toListDto));
   }
 

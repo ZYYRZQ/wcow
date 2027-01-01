@@ -1,5 +1,6 @@
 package com.wcow.platform.feature.project;
 
+import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
 import com.wcow.platform.feature.project.dto.ProjectCreateDto;
@@ -120,12 +121,39 @@ class ProjectServiceTest {
   void invalidProjectPaginationReturnsInvalidArgument() {
     PlatformException sizeTooLarge =
         Assertions.assertThrows(
-            PlatformException.class, () -> projectService.pageMyProjects(1L, 1, 101, null));
+            PlatformException.class,
+            () -> projectService.pageMyProjects(List.of(10L), 1, 101, null));
     Assertions.assertEquals(ErrorCode.INVALID_ARGUMENT, sizeTooLarge.getCode());
     PlatformException badSort =
         Assertions.assertThrows(
-            PlatformException.class, () -> projectService.pageMyProjects(1L, 1, 10, "foo"));
+            PlatformException.class,
+            () -> projectService.pageMyProjects(List.of(10L), 1, 10, "foo"));
     Assertions.assertEquals(ErrorCode.INVALID_ARGUMENT, badSort.getCode());
+  }
+
+  /** 团队 id 集合为空时返回空分页且不执行分页查询。 */
+  @Test
+  void pageMyProjectsWithEmptyTeamIdsReturnsEmptyPage() {
+    PageDto<ProjectDto> result = projectService.pageMyProjects(List.of(), 1, 10, null);
+    Assertions.assertEquals("0", result.total());
+    Assertions.assertTrue(result.list().isEmpty());
+    Mockito.verify(projectMapper, Mockito.never()).selectPage(Mockito.any(), Mockito.any());
+  }
+
+  /** 团队 id 集合非空时按团队查询项目分页结果。 */
+  @Test
+  @SuppressWarnings("unchecked")
+  void pageMyProjectsWithTeamIdsReturnsPagedProjects() {
+    com.baomidou.mybatisplus.extension.plugins.pagination.Page<ProjectEntity> page =
+        new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 10);
+    page.setRecords(List.of(project(11L, 10L)));
+    page.setTotal(1L);
+    Mockito.when(projectMapper.selectPage(Mockito.any(), Mockito.any())).thenReturn(page);
+    PageDto<ProjectDto> result = projectService.pageMyProjects(List.of(10L), 1, 10, "-name");
+    Assertions.assertEquals("1", result.total());
+    Assertions.assertEquals(1, result.list().size());
+    Assertions.assertEquals("11", result.list().get(0).id());
+    Mockito.verify(projectMapper).selectPage(Mockito.any(), Mockito.any());
   }
 
   /**

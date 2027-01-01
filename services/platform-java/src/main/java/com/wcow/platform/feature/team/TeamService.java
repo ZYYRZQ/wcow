@@ -1,7 +1,6 @@
 package com.wcow.platform.feature.team;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
@@ -22,6 +21,7 @@ import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 /**
@@ -98,21 +98,40 @@ public class TeamService implements ITeamService {
   public PageDto<TeamDto> pageMyTeams(long userId, int page, int size, String sort) {
     validatePage(page, size);
     boolean descending = resolveDescending(sort);
-    QueryWrapper<TeamEntity> wrapper = new QueryWrapper<>();
-    wrapper.and(
-        condition ->
-            condition
-                .eq("creator_id", userId)
-                .or()
-                .inSql("id", "SELECT team_id FROM team_members WHERE user_id = " + userId));
-    if (descending) {
-      wrapper.orderByDesc("name");
-    } else {
-      wrapper.orderByAsc("name");
+    List<Long> teamIds = listTeamIdsByUser(userId);
+    if (CollectionUtils.isEmpty(teamIds)) {
+      return new PageDto<>("0", List.of());
     }
+    LambdaQueryWrapper<TeamEntity> wrapper =
+        new LambdaQueryWrapper<TeamEntity>()
+            .in(TeamEntity::getId, teamIds)
+            .orderBy(true, !descending, TeamEntity::getName);
     Page<TeamEntity> result = teamMapper.selectPage(new Page<>(page, size), wrapper);
     List<TeamDto> list = result.getRecords().stream().map(this::toDto).toList();
     return new PageDto<>(String.valueOf(result.getTotal()), list);
+  }
+
+  /**
+   * 查询用户作为创建者或成员所属的全部团队 id。
+   *
+   * @param userId 用户 id
+   * @return 团队 id 列表
+   */
+  @Override
+  public List<Long> listTeamIdsByUser(long userId) {
+    List<Long> memberTeamIds =
+        teamMemberMapper
+            .selectList(
+                new LambdaQueryWrapper<TeamMemberEntity>().eq(TeamMemberEntity::getUserId, userId))
+            .stream()
+            .map(TeamMemberEntity::getTeamId)
+            .toList();
+    LambdaQueryWrapper<TeamEntity> wrapper =
+        new LambdaQueryWrapper<TeamEntity>().eq(TeamEntity::getCreatorId, userId);
+    if (!CollectionUtils.isEmpty(memberTeamIds)) {
+      wrapper.or().in(TeamEntity::getId, memberTeamIds);
+    }
+    return teamMapper.selectList(wrapper).stream().map(TeamEntity::getId).toList();
   }
 
   /**

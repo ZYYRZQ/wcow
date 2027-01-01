@@ -70,7 +70,8 @@ class ProjectControllerTest {
   /** L3：GET /projects 响应仅含 total、list，不包含 totalPages。 */
   @Test
   void listProjectsReturnsMinimalPageFields() {
-    Mockito.when(projectService.pageMyProjects(1L, 1, 10, null))
+    Mockito.when(teamService.listTeamIdsByUser(1L)).thenReturn(List.of(10L));
+    Mockito.when(projectService.pageMyProjects(List.of(10L), 1, 10, null))
         .thenReturn(new PageDto<>("0", List.of()));
     webClient()
         .get()

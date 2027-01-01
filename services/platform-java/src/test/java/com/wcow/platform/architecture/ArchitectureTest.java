@@ -3,11 +3,14 @@ package com.wcow.platform.architecture;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaConstructorCall;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -21,6 +24,28 @@ import reactor.core.publisher.Mono;
  * {@code Mono.fromCallable} 与 {@code Mono.fromRunnable}。
  */
 class ArchitectureTest {
+
+  /** MyBatis-Plus 字符串列名条件构造器全限定名。 */
+  private static final String QUERY_WRAPPER =
+      "com.baomidou.mybatisplus.core.conditions.query.QueryWrapper";
+
+  /** MyBatis-Plus 字符串列名更新构造器全限定名。 */
+  private static final String UPDATE_WRAPPER =
+      "com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper";
+
+  /** MyBatis-Plus 构造器工厂全限定名。 */
+  private static final String WRAPPERS = "com.baomidou.mybatisplus.core.toolkit.Wrappers";
+
+  /** MyBatis-Plus 条件构造器基类全限定名。 */
+  private static final String ABSTRACT_WRAPPER =
+      "com.baomidou.mybatisplus.core.conditions.AbstractWrapper";
+
+  /** 禁止调用的字符串 SQL 片段方法名集合。 */
+  private static final Set<String> STRING_SQL_WRAPPER_METHODS =
+      Set.of("inSql", "notInSql", "apply", "last", "exists", "notExists", "having");
+
+  /** 禁止调用的字符串列名构造器工厂方法名集合。 */
+  private static final Set<String> STRING_WRAPPER_FACTORY_METHODS = Set.of("query", "update");
 
   /** 校验各模块包之间的依赖方向符合约定。 */
   @Test
@@ -170,6 +195,65 @@ class ArchitectureTest {
               .anyMatch(item -> item.getInterfaces().contains(apiInterface));
       Assertions.assertTrue(implemented, apiInterface.getName() + " 缺少生产实现类");
     }
+  }
+
+  /** 校验 SQL 条件构造统一使用 Lambda 且禁止字符串 SQL 片段。 */
+  @Test
+  void sqlWrappersUseLambdaAndNoStringSql() {
+    JavaClasses classes =
+        new ClassFileImporter()
+            .withImportOption(new ImportOption.DoNotIncludeTests())
+            .importPackages("com.wcow.platform");
+    Assertions.assertFalse(classes.isEmpty());
+
+    // 规则 1：禁止生产代码构造 QueryWrapper、UpdateWrapper
+    ArchRule noStringWrapperConstructionRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform..")
+            .should()
+            .callConstructorWhere(
+                DescribedPredicate.<JavaConstructorCall>describe(
+                    "constructs QueryWrapper or UpdateWrapper",
+                    call ->
+                        call.getTargetOwner().isAssignableTo(QUERY_WRAPPER)
+                            || call.getTargetOwner().isAssignableTo(UPDATE_WRAPPER)));
+    // 规则 2：禁止生产代码调用 Wrappers#query、Wrappers#update
+    ArchRule noStringWrapperFactoryRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform..")
+            .should()
+            .callMethodWhere(
+                DescribedPredicate.<JavaMethodCall>describe(
+                    "calls Wrappers.query or Wrappers.update",
+                    call ->
+                        call.getTargetOwner().isAssignableTo(WRAPPERS)
+                            && STRING_WRAPPER_FACTORY_METHODS.contains(call.getName())));
+    // 规则 3：禁止生产代码调用字符串 SQL 片段方法
+    ArchRule noStringSqlFragmentRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform..")
+            .should()
+            .callMethodWhere(stringSqlWrapperCall());
+
+    noStringWrapperConstructionRule.check(classes);
+    noStringWrapperFactoryRule.check(classes);
+    noStringSqlFragmentRule.check(classes);
+  }
+
+  /**
+   * 构造“调用 MyBatis-Plus 条件构造器字符串 SQL 片段方法”的判定谓词。
+   *
+   * @return 方法调用谓词
+   */
+  private static DescribedPredicate<JavaMethodCall> stringSqlWrapperCall() {
+    return DescribedPredicate.describe(
+        "calls string SQL fragment method of MyBatis-Plus wrapper",
+        call ->
+            call.getTargetOwner().isAssignableTo(ABSTRACT_WRAPPER)
+                && STRING_SQL_WRAPPER_METHODS.contains(call.getName()));
   }
 
   /**
