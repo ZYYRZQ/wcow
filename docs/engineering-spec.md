@@ -47,6 +47,8 @@ docker compose --env-file infra/compose/.env-test -f infra/compose/docker-compos
 | `WCOW_LOG_DIR` | 日志数据绑定目录，dev 为 `D:\project\wcow\logs`，test 为 `../../logs`，prod 为 `/var/log/wcow` |
 | `WCOW_LOG_LEVEL` | 6 个业务服务的日志级别阈值，可选 `DEBUG`/`INFO`/`WARN`/`ERROR`，未设置默认 `INFO`，非法值回退 `INFO` |
 | `WCOW_DATA_DIR` | 中间件数据绑定目录，仅 dev 使用，为 `E:/software/wcow`，test 与 prod 不使用 |
+| `MAIL_HOST` / `MAIL_PORT` / `MAIL_USERNAME` / `MAIL_PASSWORD` | `platform-app` SMTP 配置，按需注入；未配置 `MAIL_HOST` 时启动不失败、发信返回 502，真实密码不得提交仓库 |
+| `WEB_INVITE_URL` | `platform-app` 邀请邮件中的前端加入链接，缺省 `http://localhost:3000/invite` |
 
 - 环境变量文件与 compose 同目录：`infra/compose/.env-dev`、`infra/compose/.env-test`、`infra/compose/.env-prod`，启动时通过 `--env-file` 指定。
 - `.env-dev`、`.env-test` 填写本地默认值；`.env-prod` 仅占位，真实密钥不得提交仓库；本地临时覆盖文件 `.env` / `.env.*` 不入库。

@@ -5,16 +5,15 @@ import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
 import com.wcow.platform.common.util.RespUtil;
-import com.wcow.platform.feature.team.dto.InvitationCreateDto;
-import com.wcow.platform.feature.team.dto.InvitationDto;
-import com.wcow.platform.feature.team.dto.TeamCreateDto;
 import com.wcow.platform.feature.team.dto.TeamDto;
 import com.wcow.platform.feature.team.dto.TeamListDto;
-import com.wcow.platform.feature.team.dto.TeamMembershipCreateDto;
 import com.wcow.platform.feature.team.dto.TeamUpdateDto;
 import jakarta.validation.Valid;
 import java.net.URI;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -78,17 +77,19 @@ public class TeamController {
   /**
    * 创建团队。
    *
-   * @param request 创建团队请求体
    * @param exchange 当前请求响应交换对象
    * @return 201 与 Location 响应头，无响应体
    */
-  @PostMapping("/teams")
-  public Mono<ResponseEntity<Void>> create(
-      @Valid @RequestBody TeamCreateDto request, ServerWebExchange exchange) {
+  @PostMapping(value = "/teams", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+  public Mono<ResponseEntity<Void>> create(ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return RespUtil.created(
-        RespUtil.call(() -> teamService.create(userId, request)),
-        team -> URI.create("/api/teams/" + team.id()));
+    return exchange
+        .getFormData()
+        .flatMap(
+            form ->
+                RespUtil.created(
+                    RespUtil.call(() -> teamService.create(userId, formValue(form, "name"))),
+                    team -> URI.create("/api/teams/" + team.id())));
   }
 
   /**
@@ -136,39 +137,65 @@ public class TeamController {
   }
 
   /**
-   * 生成邀请码，仅创建者可调用。
+   * 创建团队邀请并向被邀请人邮箱发送邀请邮件，仅创建者可调用。
    *
    * @param teamId 团队 id
-   * @param request 创建邀请码请求体
    * @param exchange 当前请求响应交换对象
-   * @return 201 与 Location 响应头及邀请码
+   * @return 201 与 Location 响应头，无响应体
    */
-  @PostMapping("/teams/{teamId}/invitations")
-  public Mono<ResponseEntity<InvitationDto>> createInvitation(
-      @PathVariable long teamId,
-      @Valid @RequestBody InvitationCreateDto request,
-      ServerWebExchange exchange) {
+  @PostMapping(
+      value = "/teams/{teamId}/invitations",
+      consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+  public Mono<ResponseEntity<Void>> createInvitation(
+      @PathVariable long teamId, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return RespUtil.createdWithBody(
-        RespUtil.call(() -> inviteService.create(userId, teamId, request)),
-        invitation -> URI.create("/api/teams/" + teamId + "/invitations/" + invitation.code()));
+    return exchange
+        .getFormData()
+        .flatMap(
+            form ->
+                RespUtil.created(
+                    RespUtil.run(
+                            () -> inviteService.create(userId, teamId, formValue(form, "email")))
+                        .thenReturn(teamId),
+                    id -> URI.create("/api/teams/" + id)));
   }
 
   /**
    * 使用邀请码加入团队。
    *
-   * @param request 加入团队请求体
    * @param exchange 当前请求响应交换对象
    * @return 201 与 Location 响应头，无响应体
    */
-  @PostMapping("/team-memberships")
-  public Mono<ResponseEntity<Void>> join(
-      @Valid @RequestBody TeamMembershipCreateDto request, ServerWebExchange exchange) {
+  @PostMapping(value = "/team-memberships", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+  public Mono<ResponseEntity<Void>> join(ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
-    return RespUtil.created(
-        RespUtil.call(() -> inviteService.join(userId, request)),
-        membership ->
-            URI.create("/api/teams/" + membership.teamId() + "/members/" + membership.userId()));
+    return exchange
+        .getFormData()
+        .flatMap(
+            form ->
+                RespUtil.created(
+                    RespUtil.call(() -> inviteService.join(userId, formValue(form, "code"))),
+                    membership ->
+                        URI.create(
+                            "/api/teams/"
+                                + membership.teamId()
+                                + "/members/"
+                                + membership.userId())));
+  }
+
+  /**
+   * 读取必填表单字段，缺失或空白时返回 400。
+   *
+   * @param form 表单数据
+   * @param name 字段名
+   * @return 字段值
+   */
+  private static String formValue(MultiValueMap<String, String> form, String name) {
+    String value = form.getFirst(name);
+    if (!StringUtils.hasText(value)) {
+      throw new PlatformException(ErrorCode.INVALID_ARGUMENT, "参数非法");
+    }
+    return value;
   }
 
   /**
@@ -217,7 +244,7 @@ public class TeamController {
   private static long requireSubject(ServerWebExchange exchange) {
     Long userId = SubjectContext.getSubject(exchange);
     if (userId == null) {
-      throw new PlatformException(ErrorCode.UNAUTHENTICATED, "未登录");
+      throw new PlatformException(ErrorCode.INTERNAL, "服务内部错误");
     }
     return userId;
   }

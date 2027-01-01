@@ -5,10 +5,11 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.serialization.JsonSerializer;
 import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.project.api.IProjectService;
 import com.wcow.platform.feature.team.api.ITeamService;
-import com.wcow.platform.feature.team.dto.TeamCreateDto;
+import com.wcow.platform.feature.team.dto.InviteValueDto;
 import com.wcow.platform.feature.team.dto.TeamDto;
 import com.wcow.platform.feature.team.dto.TeamUpdateDto;
 import java.time.Duration;
@@ -32,6 +33,9 @@ import org.springframework.util.StringUtils;
 @Service
 public class TeamService implements ITeamService {
 
+  /** 团队名称最大长度。 */
+  private static final int NAME_MAX_LENGTH = 32;
+
   /** 团队数据访问接口。 */
   private final TeamMapper teamMapper;
 
@@ -44,6 +48,9 @@ public class TeamService implements ITeamService {
   /** Redis 访问工具。 */
   private final RedisUtil redisUtil;
 
+  /** JSON 序列化门面。 */
+  private final JsonSerializer jsonSerializer;
+
   /**
    * 构造团队服务。
    *
@@ -51,32 +58,39 @@ public class TeamService implements ITeamService {
    * @param teamMemberMapper 团队成员数据访问接口
    * @param projectService 项目服务接口
    * @param redisUtil Redis 访问工具
+   * @param jsonSerializer JSON 序列化门面
    */
   public TeamService(
       TeamMapper teamMapper,
       TeamMemberMapper teamMemberMapper,
       IProjectService projectService,
-      RedisUtil redisUtil) {
+      RedisUtil redisUtil,
+      JsonSerializer jsonSerializer) {
     this.teamMapper = teamMapper;
     this.teamMemberMapper = teamMemberMapper;
     this.projectService = projectService;
     this.redisUtil = redisUtil;
+    this.jsonSerializer = jsonSerializer;
   }
 
   /**
    * 创建团队，创建者身份固定为当前用户且不可变更。
    *
    * @param userId 当前用户 id
-   * @param request 创建团队请求
+   * @param name 团队名称
    * @return 新团队响应载体
    */
-  public TeamDto create(long userId, TeamCreateDto request) {
-    if (!StringUtils.hasText(request.name())) {
+  public TeamDto create(long userId, String name) {
+    if (!StringUtils.hasText(name)) {
       throw new PlatformException(ErrorCode.INVALID_ARGUMENT, "团队名称不能为空");
+    }
+    String normalized = name.strip();
+    if (normalized.length() > NAME_MAX_LENGTH) {
+      throw new PlatformException(ErrorCode.INVALID_ARGUMENT, "团队名称不能超过 32 个字符");
     }
     OffsetDateTime now = OffsetDateTime.now();
     TeamEntity entity = new TeamEntity();
-    entity.setName(request.name().strip());
+    entity.setName(normalized);
     entity.setCreatorId(userId);
     entity.setCreated(now);
     entity.setUpdated(now);
@@ -133,7 +147,7 @@ public class TeamService implements ITeamService {
   }
 
   /**
-   * 查询团队详情，非成员返回 403。
+   * 查询团队详情，非成员返回 404 团队不存在。
    *
    * @param userId 当前用户 id
    * @param teamId 团队 id
@@ -142,7 +156,7 @@ public class TeamService implements ITeamService {
   public TeamDto get(long userId, long teamId) {
     TeamEntity entity = requireTeam(teamId);
     if (!isMember(teamId, userId)) {
-      throw new PlatformException(ErrorCode.PERMISSION_DENIED, "无权限访问该团队");
+      throw new PlatformException(ErrorCode.NOT_FOUND, "团队不存在");
     }
     return toDto(entity);
   }
@@ -158,7 +172,7 @@ public class TeamService implements ITeamService {
   public TeamDto updateName(long userId, long teamId, TeamUpdateDto request) {
     TeamEntity entity = requireTeam(teamId);
     if (!isCreator(teamId, userId)) {
-      throw new PlatformException(ErrorCode.PERMISSION_DENIED, "仅创建者可管理团队");
+      throw new PlatformException(ErrorCode.NOT_FOUND, "团队不存在");
     }
     if (!StringUtils.hasText(request.name())) {
       throw new PlatformException(ErrorCode.INVALID_ARGUMENT, "团队名称不能为空");
@@ -179,7 +193,7 @@ public class TeamService implements ITeamService {
   public void delete(long userId, long teamId) {
     TeamEntity entity = requireTeam(teamId);
     if (!isCreator(teamId, userId)) {
-      throw new PlatformException(ErrorCode.PERMISSION_DENIED, "仅创建者可管理团队");
+      throw new PlatformException(ErrorCode.NOT_FOUND, "团队不存在");
     }
     cleanupTeamRedis(teamId);
     projectService.deleteByTeamId(teamId);
@@ -247,7 +261,7 @@ public class TeamService implements ITeamService {
   public void removeMember(long operatorId, long teamId, long memberUserId) {
     TeamEntity entity = requireTeam(teamId);
     if (!isCreator(teamId, operatorId)) {
-      throw new PlatformException(ErrorCode.PERMISSION_DENIED, "仅创建者可管理团队");
+      throw new PlatformException(ErrorCode.NOT_FOUND, "团队不存在");
     }
     if (Objects.equals(entity.getCreatorId(), memberUserId)) {
       throw new PlatformException(ErrorCode.NOT_FOUND, "成员不存在");
@@ -276,11 +290,19 @@ public class TeamService implements ITeamService {
   private void cleanupTeamRedis(long teamId) {
     redisUtil.delete(versionKey(teamId));
     redisUtil.deleteByPattern("wcow:team:members:" + teamId + ":*");
-    String teamIdText = String.valueOf(teamId);
+    redisUtil.deleteByPattern("wcow:team:invite:" + teamId + ":*");
     for (String key : redisUtil.scan("wcow:invite:*")) {
       String value = redisUtil.get(key);
-      if (teamIdText.equals(value)) {
-        redisUtil.delete(key);
+      if (!StringUtils.hasText(value)) {
+        continue;
+      }
+      try {
+        InviteValueDto invite = jsonSerializer.deserialize(value, InviteValueDto.class);
+        if (invite != null && invite.teamId() == teamId) {
+          redisUtil.delete(key);
+        }
+      } catch (RuntimeException exception) {
+        // 非法邀请值直接忽略，不影响团队删除
       }
     }
   }

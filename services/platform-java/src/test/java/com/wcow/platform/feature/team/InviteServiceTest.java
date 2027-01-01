@@ -2,11 +2,14 @@ package com.wcow.platform.feature.team;
 
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.mail.IMailSender;
+import com.wcow.platform.common.mail.MailMessage;
+import com.wcow.platform.common.serialization.JsonSerializer;
+import com.wcow.platform.common.util.DigestUtil;
 import com.wcow.platform.common.util.RedisUtil;
-import com.wcow.platform.feature.team.dto.InvitationCreateDto;
-import com.wcow.platform.feature.team.dto.InvitationDto;
-import com.wcow.platform.feature.team.dto.TeamMembershipCreateDto;
+import com.wcow.platform.feature.team.dto.InviteValueDto;
 import com.wcow.platform.feature.team.dto.TeamMembershipDto;
+import com.wcow.platform.feature.user.api.IUserService;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
@@ -20,7 +23,7 @@ import org.mockito.Mockito;
 /**
  * {@link InviteService} 的单元测试。
  *
- * <p>覆盖邀请码字符集、不存在邀请码、创建者重复加入、已是成员重复加入与加入成功后删除邀请码。
+ * <p>覆盖邀请邮件投递、邀请码与防重复记录写入、重复邀请与成员冲突、邮件失败保留记录、邀请码校验与邮箱摘要匹配、加入成功删除两条记录。
  */
 class InviteServiceTest {
 
@@ -36,6 +39,15 @@ class InviteServiceTest {
   /** Redis 工具 mock。 */
   private RedisUtil redisUtil;
 
+  /** 用户服务 mock。 */
+  private IUserService userService;
+
+  /** 邮件发送端口 mock。 */
+  private IMailSender mailSender;
+
+  /** JSON 序列化门面。 */
+  private JsonSerializer jsonSerializer;
+
   /** 被测邀请服务。 */
   private InviteService inviteService;
 
@@ -46,7 +58,19 @@ class InviteServiceTest {
     teamMapper = Mockito.mock(TeamMapper.class);
     teamMemberMapper = Mockito.mock(TeamMemberMapper.class);
     redisUtil = Mockito.mock(RedisUtil.class);
-    inviteService = new InviteService(teamService, teamMapper, teamMemberMapper, redisUtil);
+    userService = Mockito.mock(IUserService.class);
+    mailSender = Mockito.mock(IMailSender.class);
+    jsonSerializer = JsonSerializer.create(JsonSerializer.defaultMapper());
+    inviteService =
+        new InviteService(
+            teamService,
+            teamMapper,
+            teamMemberMapper,
+            redisUtil,
+            userService,
+            mailSender,
+            jsonSerializer,
+            "http://localhost:3000/invite");
   }
 
   /**
@@ -66,80 +90,201 @@ class InviteServiceTest {
     return entity;
   }
 
-  /** I1：邀请码为 8 位且不含 I、O、0、1。 */
-  @Test
-  void generatedCodeUsesRequiredAlphabet() {
-    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
-    Mockito.when(teamService.isCreator(1L, 1L)).thenReturn(true);
-    Mockito.when(
-            redisUtil.setIfAbsent(
-                Mockito.anyString(), Mockito.eq("1"), Mockito.eq(Duration.ofSeconds(86400))))
-        .thenReturn(true);
-    InvitationDto invitation = inviteService.create(1L, 1L, new InvitationCreateDto(null));
-    Assertions.assertEquals(8, invitation.code().length());
-    Assertions.assertTrue(invitation.code().matches("^[A-HJ-NP-Z2-9]{8}$"));
-    Assertions.assertNotNull(invitation.expiresAt());
-    Assertions.assertEquals(
-        List.of("code", "expiresAt"),
-        Arrays.stream(InvitationDto.class.getRecordComponents()).map(c -> c.getName()).toList());
-    ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-    Mockito.verify(redisUtil)
-        .setIfAbsent(keyCaptor.capture(), Mockito.eq("1"), Mockito.eq(Duration.ofSeconds(86400)));
-    Assertions.assertEquals("wcow:invite:" + invitation.code(), keyCaptor.getValue());
+  /**
+   * 构造邀请码 Redis 值。
+   *
+   * @param teamId 团队 id
+   * @param email 被邀请人邮箱
+   * @return JSON 值
+   */
+  private String inviteValue(long teamId, String email) {
+    return jsonSerializer.serializeToString(
+        new InviteValueDto(teamId, DigestUtil.sha256Hex(email)));
   }
 
-  /** I2：使用不存在的邀请码返回 404。 */
+  /** T1：邀请未注册邮箱成功，邮件投递一次，邀请码值绑定团队与邮箱摘要且 TTL 24 小时。 */
+  @Test
+  void createInvitationSendsMailAndStoresInvite() {
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    Mockito.when(teamService.isCreator(1L, 1L)).thenReturn(true);
+    Mockito.when(userService.findIdByEmail("b@b.com")).thenReturn(null);
+    Mockito.when(redisUtil.hasKey(Mockito.anyString())).thenReturn(false);
+    Mockito.when(
+            redisUtil.setIfAbsent(
+                Mockito.anyString(), Mockito.anyString(), Mockito.eq(Duration.ofHours(24))))
+        .thenReturn(true);
+    inviteService.create(1L, 1L, " B@B.COM ");
+    ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> valueCaptor = ArgumentCaptor.forClass(String.class);
+    Mockito.verify(redisUtil)
+        .setIfAbsent(keyCaptor.capture(), valueCaptor.capture(), Mockito.eq(Duration.ofHours(24)));
+    String code = keyCaptor.getValue().substring("wcow:invite:".length());
+    Assertions.assertEquals(8, code.length());
+    Assertions.assertTrue(code.matches("^[A-HJ-NP-Z2-9]{8}$"));
+    Assertions.assertTrue(valueCaptor.getValue().contains("1"));
+    Assertions.assertTrue(valueCaptor.getValue().contains(DigestUtil.sha256Hex("b@b.com")));
+    ArgumentCaptor<MailMessage> mailCaptor = ArgumentCaptor.forClass(MailMessage.class);
+    Mockito.verify(mailSender).send(mailCaptor.capture());
+    Assertions.assertEquals(List.of("b@b.com"), mailCaptor.getValue().to());
+    Assertions.assertTrue(mailCaptor.getValue().text().contains("?code=" + code));
+    Mockito.verify(redisUtil)
+        .set(
+            Mockito.eq("wcow:team:invite:1:" + DigestUtil.sha256Hex("b@b.com")),
+            Mockito.anyString(),
+            Mockito.eq(Duration.ofHours(24)));
+  }
+
+  /** T14：非创建者创建邀请返回 404 团队不存在。 */
+  @Test
+  void nonCreatorCannotCreateInvitation() {
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    Mockito.when(teamService.isCreator(1L, 2L)).thenReturn(false);
+    PlatformException exception =
+        Assertions.assertThrows(
+            PlatformException.class, () -> inviteService.create(2L, 1L, "b@b.com"));
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
+    Assertions.assertEquals("团队不存在", exception.getMessage());
+    Mockito.verifyNoInteractions(mailSender);
+  }
+
+  /** T3：被邀请邮箱是创建者返回 409。 */
+  @Test
+  void creatorEmailReturnsConflict() {
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    Mockito.when(teamService.isCreator(1L, 1L)).thenReturn(true);
+    Mockito.when(userService.findIdByEmail("a@b.com")).thenReturn(1L);
+    PlatformException exception =
+        Assertions.assertThrows(
+            PlatformException.class, () -> inviteService.create(1L, 1L, "a@b.com"));
+    Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
+    Assertions.assertEquals("用户已是团队成员", exception.getMessage());
+    Mockito.verifyNoInteractions(mailSender);
+  }
+
+  /** T4：被邀请邮箱是普通成员返回 409。 */
+  @Test
+  void memberEmailReturnsConflict() {
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    Mockito.when(teamService.isCreator(1L, 1L)).thenReturn(true);
+    Mockito.when(userService.findIdByEmail("b@b.com")).thenReturn(2L);
+    Mockito.when(teamService.isMember(1L, 2L)).thenReturn(true);
+    PlatformException exception =
+        Assertions.assertThrows(
+            PlatformException.class, () -> inviteService.create(1L, 1L, "b@b.com"));
+    Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
+    Assertions.assertEquals("用户已是团队成员", exception.getMessage());
+  }
+
+  /** T5：24 小时内重复邀请同一邮箱返回 409。 */
+  @Test
+  void repeatedInvitationWithinDayReturnsConflict() {
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    Mockito.when(teamService.isCreator(1L, 1L)).thenReturn(true);
+    Mockito.when(userService.findIdByEmail("b@b.com")).thenReturn(null);
+    Mockito.when(redisUtil.hasKey(Mockito.anyString())).thenReturn(true);
+    PlatformException exception =
+        Assertions.assertThrows(
+            PlatformException.class, () -> inviteService.create(1L, 1L, "b@b.com"));
+    Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
+    Assertions.assertEquals("邀请已发送，24 小时内请勿重复邀请", exception.getMessage());
+  }
+
+  /** T6：邀请邮件发送失败返回 502 且两条 Redis 记录保留。 */
+  @Test
+  void mailFailureKeepsRedisRecords() {
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    Mockito.when(teamService.isCreator(1L, 1L)).thenReturn(true);
+    Mockito.when(userService.findIdByEmail("b@b.com")).thenReturn(null);
+    Mockito.when(redisUtil.hasKey(Mockito.anyString())).thenReturn(false);
+    Mockito.when(
+            redisUtil.setIfAbsent(
+                Mockito.anyString(), Mockito.anyString(), Mockito.eq(Duration.ofHours(24))))
+        .thenReturn(true);
+    Mockito.doThrow(new PlatformException(ErrorCode.UPSTREAM_ERROR, "邮件发送失败"))
+        .when(mailSender)
+        .send(Mockito.any(MailMessage.class));
+    PlatformException exception =
+        Assertions.assertThrows(
+            PlatformException.class, () -> inviteService.create(1L, 1L, "b@b.com"));
+    Assertions.assertEquals(ErrorCode.UPSTREAM_ERROR, exception.getCode());
+    Assertions.assertEquals("邀请邮件发送失败", exception.getMessage());
+    Mockito.verify(redisUtil, Mockito.never()).delete(Mockito.anyString());
+  }
+
+  /** T7：邀请码不存在或过期返回 404。 */
   @Test
   void joinWithUnknownCodeReturnsNotFound() {
     Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn(null);
     PlatformException exception =
-        Assertions.assertThrows(
-            PlatformException.class,
-            () -> inviteService.join(2L, new TeamMembershipCreateDto("ABCDEFGH")));
+        Assertions.assertThrows(PlatformException.class, () -> inviteService.join(2L, "ABCDEFGH"));
     Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
   }
 
-  /** I3：创建者加入自己团队返回 409。 */
+  /** T8/T14：登录用户邮箱与邀请邮箱摘要不一致返回 404 邀请码不存在或已过期。 */
   @Test
-  void creatorCannotJoinOwnTeam() {
-    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn("1");
-    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+  void joinWithMismatchedEmailReturnsNotFound() {
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn(inviteValue(1L, "b@b.com"));
+    Mockito.when(userService.findEmailById(3L)).thenReturn("c@b.com");
     PlatformException exception =
-        Assertions.assertThrows(
-            PlatformException.class,
-            () -> inviteService.join(1L, new TeamMembershipCreateDto("ABCDEFGH")));
-    Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
+        Assertions.assertThrows(PlatformException.class, () -> inviteService.join(3L, "ABCDEFGH"));
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
+    Assertions.assertEquals("邀请码不存在或已过期", exception.getMessage());
   }
 
-  /** I4：已是成员重复加入返回 409。 */
+  /** T9/T10：匹配邮箱用户加入成功，删除邀请码与防重复记录，随后可再次邀请。 */
   @Test
-  void existingMemberCannotJoinAgain() {
-    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn("1");
-    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
-    Mockito.when(teamMemberMapper.selectCount(Mockito.any())).thenReturn(1L);
-    PlatformException exception =
-        Assertions.assertThrows(
-            PlatformException.class,
-            () -> inviteService.join(2L, new TeamMembershipCreateDto("ABCDEFGH")));
-    Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
-  }
-
-  /** I5：加入成功后邀请码被删除且返回成员关系。 */
-  @Test
-  void joinSuccessDeletesInviteCode() {
-    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn("1");
+  void joinSuccessDeletesInviteAndDedupeRecords() {
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn(inviteValue(1L, "b@b.com"));
+    Mockito.when(userService.findEmailById(2L)).thenReturn("b@b.com");
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
     Mockito.when(teamMemberMapper.selectCount(Mockito.any())).thenReturn(0L);
     Mockito.when(teamMemberMapper.insert(Mockito.any(TeamMemberEntity.class))).thenReturn(1);
-    TeamMembershipDto membership = inviteService.join(2L, new TeamMembershipCreateDto("ABCDEFGH"));
+    TeamMembershipDto membership = inviteService.join(2L, "ABCDEFGH");
     Assertions.assertEquals("1", membership.teamId());
     Assertions.assertEquals("2", membership.userId());
     Assertions.assertEquals(
         List.of("teamId", "userId"),
         Arrays.stream(TeamMembershipDto.class.getRecordComponents())
-            .map(c -> c.getName())
+            .map(component -> component.getName())
             .toList());
     Mockito.verify(redisUtil).delete("wcow:invite:ABCDEFGH");
+    Mockito.verify(redisUtil).delete("wcow:team:invite:1:" + DigestUtil.sha256Hex("b@b.com"));
     Mockito.verify(teamMemberMapper).insert(Mockito.any(TeamMemberEntity.class));
+
+    Mockito.when(teamService.isCreator(1L, 1L)).thenReturn(true);
+    Mockito.when(userService.findIdByEmail("b@b.com")).thenReturn(2L);
+    Mockito.when(teamService.isMember(1L, 2L)).thenReturn(false);
+    Mockito.when(redisUtil.hasKey(Mockito.anyString())).thenReturn(false);
+    Mockito.when(
+            redisUtil.setIfAbsent(
+                Mockito.anyString(), Mockito.anyString(), Mockito.eq(Duration.ofHours(24))))
+        .thenReturn(true);
+    inviteService.create(1L, 1L, "b@b.com");
+    Mockito.verify(mailSender, Mockito.times(1)).send(Mockito.any(MailMessage.class));
+  }
+
+  /** T11：创建者使用自己邀请码加入返回 409。 */
+  @Test
+  void creatorCannotJoinOwnTeam() {
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn(inviteValue(1L, "a@b.com"));
+    Mockito.when(userService.findEmailById(1L)).thenReturn("a@b.com");
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    PlatformException exception =
+        Assertions.assertThrows(PlatformException.class, () -> inviteService.join(1L, "ABCDEFGH"));
+    Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
+    Assertions.assertEquals("创建者无需加入团队", exception.getMessage());
+  }
+
+  /** 已是成员重复加入返回 409。 */
+  @Test
+  void existingMemberCannotJoinAgain() {
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn(inviteValue(1L, "b@b.com"));
+    Mockito.when(userService.findEmailById(2L)).thenReturn("b@b.com");
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    Mockito.when(teamMemberMapper.selectCount(Mockito.any())).thenReturn(1L);
+    PlatformException exception =
+        Assertions.assertThrows(PlatformException.class, () -> inviteService.join(2L, "ABCDEFGH"));
+    Assertions.assertEquals(ErrorCode.CONFLICT, exception.getCode());
+    Assertions.assertEquals("已是团队成员", exception.getMessage());
   }
 }

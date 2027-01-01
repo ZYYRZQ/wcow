@@ -18,7 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>令牌为三段式 JWS Compact：base64url(header) + "." + base64url(payload) + "." + base64url(签名)。
  * 解码顺序固定为「三段结构 → JSON 反序列化 → 算法白名单 → 常量时间签名比较 → 过期时间」， 任何结构、算法或签名问题都返回 401「未登录」；结构与签名合法但已过期返回
- * 401「登录过期」。
+ * 403「登录过期」。
  *
  * <p>会话是否仍然有效（登出 / 重新登录 / 刷新）由 {@link SessionService} 结合 Redis 版本号判定，本类只负责令牌真伪与有效期。 令牌载荷使用专用
  * JsonMapper，避免全局 Long 字符串化规则改变 iat、exp、ver 的数值格式。
@@ -78,7 +78,7 @@ public class JwtUtil {
    * @param token 令牌字符串
    * @param secret 与令牌类型对应的密钥
    * @return 校验通过的令牌声明
-   * @throws PlatformException 结构、算法、签名非法返回「未登录」，过期返回「登录过期」
+   * @throws PlatformException 结构、算法、签名非法返回 401「未登录」，过期返回 403「登录过期」
    */
   public Payload decode(String token, String secret) {
     return decode(token, secret, true);
@@ -136,7 +136,7 @@ public class JwtUtil {
     }
     // exp 为秒级时间戳，小于等于当前时间即视为过期
     if (checkExpiration && payload.exp() <= Instant.now().getEpochSecond()) {
-      throw new PlatformException(ErrorCode.UNAUTHENTICATED, "登录过期");
+      throw new PlatformException(ErrorCode.LOGIN_EXPIRED, "登录过期");
     }
     return payload;
   }

@@ -44,7 +44,7 @@ import reactor.core.publisher.Mono;
  * <p>仅处理携带 {@code Idempotency-Key} 请求头的 POST 请求；key 长度 1 到 64 且仅允许 {@code
  * [A-Za-z0-9_-]}。首次请求读取请求体并计算 SHA-256 哈希，执行后把响应状态码、Location、内容类型与响应体以 JSON 形式缓存到 {@code
  * wcow:idem:{key}}（TTL 24 小时）；同 key 且请求体哈希一致时按首次结果重放并追加 {@code Idempotency-Replayed: true} 响应头，同
- * key 不同请求体返回 422，5xx 不缓存。
+ * key 不同请求体返回 422，5xx 与 401/403 不缓存。
  *
  * <p>过滤器位于鉴权过滤器之前，只依赖 Spring 与 common 包。
  */
@@ -220,8 +220,8 @@ public class IdempotencyWebFilter implements WebFilter {
       byte[] bytes) {
     HttpStatusCode statusCode = response.getStatusCode();
     int status = statusCode == null ? HttpStatus.OK.value() : statusCode.value();
-    // 5xx 属于服务端失败不缓存，允许调用方重试；2xx 与 4xx 按首次结果原样重放
-    if (status >= 500) {
+    // 5xx 属于服务端失败不缓存，允许调用方重试；401 与 403 为鉴权失败不缓存，避免鉴权结果被重放
+    if (status >= 500 || status == 401 || status == 403) {
       return;
     }
     String location = response.getHeaders().getFirst(HttpHeaders.LOCATION);

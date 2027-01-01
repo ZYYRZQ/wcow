@@ -2,7 +2,9 @@ package com.wcow.platform.common.util;
 
 import java.time.Duration;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -137,6 +139,55 @@ public class RedisUtil {
    */
   public boolean sIsMember(String key, String value) {
     return Boolean.TRUE.equals(redisTemplate.opsForSet().isMember(key, value));
+  }
+
+  /**
+   * 获取 key 的剩余有效期秒数。
+   *
+   * @param key Redis key
+   * @return 剩余秒数，key 不存在返回 -2，底层返回 null 时兜底 -2
+   */
+  public long getExpireSeconds(String key) {
+    Long expire = redisTemplate.getExpire(key, TimeUnit.SECONDS);
+    return expire == null ? -2L : expire;
+  }
+
+  /**
+   * 向列表右端追加一个元素。
+   *
+   * @param key Redis key
+   * @param value 元素值
+   * @return 追加后的列表长度，底层返回 null 时兜底 0
+   */
+  public long rPush(String key, String value) {
+    Long size = redisTemplate.opsForList().rightPush(key, value);
+    return size == null ? 0L : size;
+  }
+
+  /**
+   * 读取列表指定区间元素。
+   *
+   * @param key Redis key
+   * @param start 起始下标，从 0 开始
+   * @param end 结束下标，包含端点，-1 表示末尾
+   * @return 元素列表，底层返回 null 时兜底空列表
+   */
+  public List<String> lRange(String key, long start, long end) {
+    List<String> values = redisTemplate.opsForList().range(key, start, end);
+    return values == null ? List.of() : values;
+  }
+
+  /**
+   * 裁剪列表只保留指定区间元素。
+   *
+   * @param key Redis key
+   * @param start 保留起始下标
+   * @param end 保留结束下标，-1 表示末尾
+   * @return true 表示裁剪调用完成
+   */
+  public boolean lTrim(String key, long start, long end) {
+    redisTemplate.opsForList().trim(key, start, end);
+    return true;
   }
 
   /**

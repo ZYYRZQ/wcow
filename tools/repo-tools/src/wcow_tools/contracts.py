@@ -67,7 +67,7 @@ LOG_STANDARD_FIELDS = {
 ERROR_CODES: dict[str, tuple[int, bool]] = {
     "INVALID_ARGUMENT": (400, False),
     "UNAUTHENTICATED": (401, False),
-    "PERMISSION_DENIED": (403, False),
+    "LOGIN_EXPIRED": (403, False),
     "NOT_FOUND": (404, False),
     "CONFLICT": (409, False),
     "METHOD_NOT_ALLOWED": (405, False),
@@ -117,7 +117,10 @@ VERB_SEGMENTS = {
 }
 
 # 允许使用单数形式的特殊资源段
-ALLOWED_SINGLETON_SEGMENTS = {"current", "health"}
+ALLOWED_SINGLETON_SEGMENTS = {"current", "health", "password"}
+
+# 允许静态资源段超过两层的特殊路径
+ALLOWED_DEEP_PATHS = {"/api/users/current/password"}
 
 # MCP 错误响应必须引用的公共错误 schema 相对路径后缀
 ERROR_SCHEMA_SUFFIX = "common/error.schema.json"
@@ -125,8 +128,24 @@ ERROR_SCHEMA_SUFFIX = "common/error.schema.json"
 # HTTP 错误响应必须引用的错误消息 schema 相对路径后缀
 ERROR_MESSAGE_SCHEMA_SUFFIX = "common/error-message.schema.json"
 
+# 401 未登录响应组件的固定描述，未携带 accessToken 或 accessToken 解析失败
+UNAUTHENTICATED_DESCRIPTION = "未登录：未携带 accessToken 或 accessToken 解析失败"
+
+# 403 登录过期响应组件的固定描述，accessToken 解析成功但 JWT 过期或会话版本失效
+LOGIN_EXPIRED_DESCRIPTION = "登录过期：accessToken 解析成功但 JWT 已过期或会话版本失效"
+
+# 免鉴权刷新会话操作，以 refreshToken 作为登录凭证，必须声明 401 与 403
+REFRESH_SESSION_OPERATION_ID = "refreshCurrentSession"
+
 # POST 创建类操作允许返回 201/202 响应体的 operationId 白名单
 POST_BODY_ALLOWED_OPERATION_IDS = {"createSession", "createInvitation"}
+
+# POST 动作类操作允许仅返回 204 无响应体的 operationId 白名单
+POST_NO_CONTENT_ALLOWED_OPERATION_IDS = {
+    "createRegistrationEmailCode",
+    "createPasswordResetEmailCode",
+    "createPasswordReset",
+}
 
 # PATCH 操作允许返回 200 响应体的 operationId 白名单
 PATCH_BODY_ALLOWED_OPERATION_IDS = {"refreshCurrentSession"}
@@ -405,6 +424,101 @@ def _check_detail_get_cache(
     return errors
 
 
+def _check_auth_components(openapi: dict[str, Any]) -> list[str]:
+    """校验 401 与 403 公共响应组件的固定描述与错误消息 schema 引用。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象。
+    返回：
+        响应组件缺失、描述漂移或 schema 引用不符合要求时产生的错误消息列表。
+    """
+    errors: list[str] = []
+    components = openapi.get("components") or {}
+    responses = components.get("responses") if isinstance(components, dict) else None
+    if not isinstance(responses, dict):
+        return ["components.responses: must be an object"]
+    expected = (
+        ("Unauthenticated", UNAUTHENTICATED_DESCRIPTION),
+        ("LoginExpired", LOGIN_EXPIRED_DESCRIPTION),
+    )
+    for name, description in expected:
+        response = responses.get(name)
+        if not isinstance(response, dict):
+            errors.append(f"components.responses.{name}: missing")
+            continue
+        if response.get("description") != description:
+            errors.append(
+                f"components.responses.{name}: description must be {description}"
+            )
+        refs = _response_schema_refs(openapi, response)
+        if not any(_is_error_schema_ref(ref, ERROR_MESSAGE_SCHEMA_SUFFIX) for ref in refs):
+            errors.append(
+                f"components.responses.{name}: content must reference {ERROR_MESSAGE_SCHEMA_SUFFIX}"
+            )
+    return errors
+
+
+def _check_auth_responses(
+    openapi: dict[str, Any],
+    path: str,
+    method: str,
+    operation: dict[str, Any],
+    responses: dict[str, Any],
+) -> list[str]:
+    """校验操作对 401 与 403 响应的成对声明与固定组件引用。
+
+    规则：401 与 403 必须同时存在或同时不存在；存在时只能引用固定公共组件；
+    携带 Authorization 请求头的操作必须同时声明 401 与 403；未携带 Authorization 的操作
+    不得声明 401 或 403，刷新会话操作以 refreshToken 为凭证例外且必须同时声明。
+
+    参数：
+        openapi: 完整的 OpenAPI 文档对象，用于解析参数引用。
+        path: 操作所属路径。
+        method: 小写 HTTP 方法名。
+        operation: 操作定义对象。
+        responses: 操作的 responses 对象。
+    返回：
+        401 与 403 声明或引用不符合要求时产生的错误消息列表。
+    """
+    if path.startswith("/api/mcp"):
+        return []
+    errors: list[str] = []
+    keys = {str(key) for key in responses}
+    has_401 = "401" in keys
+    has_403 = "403" in keys
+    if has_401 != has_403:
+        errors.append(f"paths {path} {method}: 401 and 403 must be declared together")
+    if has_401 and responses.get("401") != {
+        "$ref": "#/components/responses/Unauthenticated"
+    }:
+        errors.append(
+            f"paths {path} {method} 401: must reference #/components/responses/Unauthenticated"
+        )
+    if has_403 and responses.get("403") != {
+        "$ref": "#/components/responses/LoginExpired"
+    }:
+        errors.append(
+            f"paths {path} {method} 403: must reference #/components/responses/LoginExpired"
+        )
+    operation_id = str(operation.get("operationId") or "")
+    requires_auth = _has_authorization_header(openapi, operation)
+    if operation_id == REFRESH_SESSION_OPERATION_ID:
+        if not (has_401 and has_403):
+            errors.append(
+                f"paths {path} {method}: refresh operation must declare 401 and 403"
+            )
+    elif requires_auth:
+        if not (has_401 and has_403):
+            errors.append(
+                f"paths {path} {method}: authorized operation must declare 401 and 403"
+            )
+    elif has_401 or has_403:
+        errors.append(
+            f"paths {path} {method}: operation without Authorization must not declare 401 or 403"
+        )
+    return errors
+
+
 def _check_path(path: str) -> list[str]:
     """校验单条 OpenAPI 路径是否符合 RESTful 规范。
 
@@ -437,8 +551,8 @@ def _check_path(path: str) -> list[str]:
             errors.append(f"paths {path}: verb segment '{segment}' is not allowed")
         elif not segment.endswith("s") and segment not in ALLOWED_SINGLETON_SEGMENTS:
             errors.append(f"paths {path}: collection resource '{segment}' must be plural")
-    # 静态资源段最多两层，避免过度嵌套
-    if len(static_segments) > 2:
+    # 静态资源段最多两层，避免过度嵌套；特殊路径白名单除外
+    if len(static_segments) > 2 and path not in ALLOWED_DEEP_PATHS:
         errors.append(f"paths {path}: nesting depth {len(static_segments)} exceeds 2")
     return errors
 
@@ -497,27 +611,30 @@ def _check_operation(
             errors.append(
                 f"paths {path} post: Idempotency-Key operation must declare 422 response"
             )
-        # POST 创建类操作必须声明 201 或 202，并携带 Location 响应头
-        created = [status_code for status_code in ("201", "202") if status_code in keys]
-        if not created:
-            errors.append(f"paths {path} post: must declare 201 or 202 response")
-        else:
-            has_location = False
-            for status_code in created:
-                response = _resolve_response(openapi, responses.get(status_code))
-                if isinstance(response, dict):
-                    headers = response.get("headers") or {}
-                    if isinstance(headers, dict) and "Location" in headers:
-                        has_location = True
-            if not has_location:
-                errors.append(f"paths {path} post: 201/202 response must declare Location header")
-            # 除白名单操作外，201 与 202 响应不得声明响应体
-            if operation_id not in POST_BODY_ALLOWED_OPERATION_IDS:
+        # POST 创建类操作必须声明 201 或 202，并携带 Location 响应头；动作类白名单可仅返回 204
+        if operation_id not in POST_NO_CONTENT_ALLOWED_OPERATION_IDS:
+            created = [status_code for status_code in ("201", "202") if status_code in keys]
+            if not created:
+                errors.append(f"paths {path} post: must declare 201 or 202 response")
+            else:
+                has_location = False
                 for status_code in created:
-                    if _declares_content(openapi, responses.get(status_code)):
-                        errors.append(
-                            f"paths {path} post: 201/202 response must not declare content"
-                        )
+                    response = _resolve_response(openapi, responses.get(status_code))
+                    if isinstance(response, dict):
+                        headers = response.get("headers") or {}
+                        if isinstance(headers, dict) and "Location" in headers:
+                            has_location = True
+                if not has_location:
+                    errors.append(
+                        f"paths {path} post: 201/202 response must declare Location header"
+                    )
+                # 除白名单操作外，201 与 202 响应不得声明响应体
+                if operation_id not in POST_BODY_ALLOWED_OPERATION_IDS:
+                    for status_code in created:
+                        if _declares_content(openapi, responses.get(status_code)):
+                            errors.append(
+                                f"paths {path} post: 201/202 response must not declare content"
+                            )
     if method == "delete":
         if "204" not in keys and "202" not in keys:
             errors.append(f"paths {path} delete: must declare 204 or 202 response")
@@ -540,6 +657,7 @@ def check_openapi_restful(openapi: dict[str, Any]) -> list[str]:
         所有路径与操作违反规范产生的错误消息列表。
     """
     errors: list[str] = []
+    errors.extend(_check_auth_components(openapi))
     paths = openapi.get("paths") or {}
     if not isinstance(paths, dict):
         return ["openapi: paths must be an object"]
@@ -552,7 +670,13 @@ def check_openapi_restful(openapi: dict[str, Any]) -> list[str]:
             # 跳过非 HTTP 方法字段（如 parameters、summary）
             if method.lower() not in HTTP_METHODS or not isinstance(operation, dict):
                 continue
-            errors.extend(_check_operation(openapi, path, method.lower(), operation))
+            lowered = method.lower()
+            errors.extend(_check_operation(openapi, path, lowered, operation))
+            responses = operation.get("responses")
+            if isinstance(responses, dict):
+                errors.extend(
+                    _check_auth_responses(openapi, path, lowered, operation, responses)
+                )
     return errors
 
 

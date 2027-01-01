@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `INVALID_ARGUMENT` | 400 | false |
 | `UNAUTHENTICATED` | 401 | false |
-| `PERMISSION_DENIED` | 403 | false |
+| `LOGIN_EXPIRED` | 403 | false |
 | `NOT_FOUND` | 404 | false |
 | `CONFLICT` | 409 | false |
 | `RATE_LIMITED` | 429 | true |
@@ -46,6 +46,10 @@
 - HTTP `/api/**` 错误载体 `ErrorMessageDto` 对应 `contracts/common/error-message.schema.json`：仅含 `message` 字段，响应媒体类型 `application/json`；`traceId` 由 `X-Trace-Id` 响应头回写，错误分类由 HTTP 状态码承载，`ErrorCode` 仅服务端用于状态码映射与日志。
 - `/api/mcp/**` 错误响应继续使用 MCP 错误载体 `ErrorDto`，不随 HTTP 错误结构变更。
 - 错误码枚举与 `ErrorCode.java` 及 `contracts.py` 中的 `ERROR_CODES` 保持一致，由 `ErrorCodeContractTest` 与 `wcow-tools check-contracts` 校验。
+- 401 `UNAUTHENTICATED` 仅用于未登录：未携带 accessToken 或 accessToken 解析失败，响应 `message=未登录`。
+- 403 `LOGIN_EXPIRED` 仅用于登录过期：accessToken 解析成功但 JWT 已过期或会话版本失效，响应 `message=登录过期`。
+- 401 与 403 不得用于密码错误、权限不足、控制器上下文缺失等其他场景；密码错误使用 400 `INVALID_ARGUMENT`，权限不足使用 404 `NOT_FOUND`，控制器上下文缺失使用 500 `INTERNAL`。
+- refresh 接口以 refreshToken 作为登录凭证：refreshToken 解析失败返回 401 `未登录`，refreshToken 过期或会话版本失效返回 403 `登录过期`。
 
 ## 4. 事件六类
 
@@ -86,7 +90,7 @@
 
 ## 7. 契约测试要求
 
-- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则、受保护操作必须声明 `Authorization` 请求头参数、`/api/**` 引用 `error-message.schema.json` 与 `/api/mcp/**` 引用 `error.schema.json`、PATCH 媒体类型 `application/merge-patch+json` 且 2xx 仅允许 `204` 且 `204` 不得声明响应体、DELETE 2xx 不得声明响应体、POST `201`/`202` 不得声明响应体且仅 `createSession` 与 `createInvitation` 例外、4xx/5xx 错误响应媒体类型仅允许 `application/json`、详情 GET 的 304 与 ETag、Idempotency-Key POST 的 422 响应与 `x-apifox-folder` 目录格式）、AsyncAPI。
+- `wcow-tools check-contracts` 校验工具描述符、错误样例、事件样例、日志 schema 与日志样例、OpenAPI（含 RESTful 规则、受保护操作必须声明 `Authorization` 请求头参数、`/api/**` 引用 `error-message.schema.json` 与 `/api/mcp/**` 引用 `error.schema.json`、PATCH 媒体类型 `application/merge-patch+json` 且 2xx 仅允许 `204` 且 `204` 不得声明响应体、DELETE 2xx 不得声明响应体、POST 默认声明 `201`/`202` 与 `Location`（`createRegistrationEmailCode`、`createPasswordResetEmailCode`、`createPasswordReset` 动作类操作仅返回 `204` 例外）且 `201`/`202` 不得声明响应体（仅 `createSession` 例外）、特殊路径 `/api/users/current/password` 允许三层静态段与 `password` 单数段、4xx/5xx 错误响应媒体类型仅允许 `application/json`、详情 GET 的 304 与 ETag、Idempotency-Key POST 的 422 响应与 `x-apifox-folder` 目录格式、401/403 公共响应组件描述固定（`Unauthenticated=未登录：未携带 accessToken 或 accessToken 解析失败`、`LoginExpired=登录过期：accessToken 解析成功但 JWT 已过期或会话版本失效`）、非 `/api/mcp` 操作 401 与 403 必须成对声明且只能引用固定组件、携带 `Authorization` 请求头的操作必须同时声明 401 与 403、未携带 `Authorization` 的操作不得声明 401/403（`refreshCurrentSession` 例外且必须同时声明）、`POST /api/sessions` 不得声明 401 或 403）、AsyncAPI。
 - 各服务契约测试读取 `WCOW_CONTRACTS_DIR`（缺省相对路径 `../../contracts`），与生成清单做深度比较。
 - 服务 stub 必须返回统一 `ErrorDto` 文本，`code=NOT_IMPLEMENTED`；`platform-app` 未实现 HTTP 路径返回 501 `ErrorMessageDto`。
 

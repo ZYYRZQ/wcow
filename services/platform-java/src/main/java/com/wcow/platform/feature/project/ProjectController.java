@@ -203,7 +203,7 @@ public class ProjectController {
   private static long requireSubject(ServerWebExchange exchange) {
     Long userId = SubjectContext.getSubject(exchange);
     if (userId == null) {
-      throw new PlatformException(ErrorCode.UNAUTHENTICATED, "未登录");
+      throw new PlatformException(ErrorCode.INTERNAL, "服务内部错误");
     }
     return userId;
   }
@@ -216,7 +216,7 @@ public class ProjectController {
    */
   private void requireMember(long teamId, long userId) {
     if (!teamService.isMember(teamId, userId)) {
-      throw new PlatformException(ErrorCode.PERMISSION_DENIED, "无权限访问该团队");
+      throw new PlatformException(ErrorCode.NOT_FOUND, "团队不存在");
     }
   }
 

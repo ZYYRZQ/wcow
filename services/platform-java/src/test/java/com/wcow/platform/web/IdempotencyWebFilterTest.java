@@ -282,6 +282,67 @@ class IdempotencyWebFilterTest {
     }
   }
 
+  /** T17：首次响应为 401 或 403 时不写幂等缓存，后续同键请求重新执行。 */
+  @Test
+  void authFailureResponsesAreNotCached() {
+    Map<String, String> store = new ConcurrentHashMap<>();
+    RedisUtil redisUtil = mockRedisUtil(store);
+    AuthFailureController controller = new AuthFailureController();
+    WebTestClient client = client(controller, redisUtil);
+    for (int status : new int[] {401, 403}) {
+      String key = "key-auth-" + status;
+      String body = "{\"status\":" + status + "}";
+      client
+          .post()
+          .uri("/auth-failure")
+          .header("Idempotency-Key", key)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue(body)
+          .exchange()
+          .expectStatus()
+          .isEqualTo(status)
+          .expectHeader()
+          .doesNotExist("Idempotency-Replayed");
+      Assertions.assertFalse(store.containsKey("wcow:idem:" + key));
+      client
+          .post()
+          .uri("/auth-failure")
+          .header("Idempotency-Key", key)
+          .contentType(MediaType.APPLICATION_JSON)
+          .bodyValue(body)
+          .exchange()
+          .expectStatus()
+          .isEqualTo(status)
+          .expectHeader()
+          .doesNotExist("Idempotency-Replayed");
+      Assertions.assertFalse(store.containsKey("wcow:idem:" + key));
+    }
+    Assertions.assertEquals(4, controller.counter.get());
+  }
+
+  /** 鉴权失败测试控制器，根据请求体返回 401 或 403。 */
+  @RestController
+  static class AuthFailureController {
+
+    /** 控制器调用次数，用于验证 401/403 响应未被重放。 */
+    private final AtomicInteger counter = new AtomicInteger();
+
+    /**
+     * 返回指定鉴权失败状态码。
+     *
+     * @param body 包含 status 的 JSON 请求体
+     * @return 401 或 403 响应
+     */
+    @PostMapping("/auth-failure")
+    ResponseEntity<String> fail(@RequestBody String body) {
+      counter.incrementAndGet();
+      int status = body.contains("401") ? 401 : 403;
+      return ResponseEntity.status(status)
+          .contentType(MediaType.APPLICATION_JSON)
+          .body("{\"message\":\"" + (status == 401 ? "未登录" : "登录过期") + "\"}");
+    }
+  }
+
   /** 测试控制器，记录被调用次数并返回固定团队创建响应。 */
   @RestController
   static class TestController {

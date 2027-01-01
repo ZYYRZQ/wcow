@@ -23,7 +23,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 /**
  * {@link ProjectController} 的单元测试。
  *
- * <p>覆盖创建、详情、更新、删除四个端点在非团队成员调用时返回 403 且不调用项目服务，以及创建 201 空响应体、PATCH 204 空响应体与错误响应仅返回 message。
+ * <p>覆盖创建、详情、更新、删除四个端点在非团队成员调用时返回 404 团队不存在且不调用项目服务，以及创建 201 空响应体、PATCH 204 空响应体、上下文缺失 500 与错误响应仅返回
+ * message。
  */
 class ProjectControllerTest {
 
@@ -158,7 +159,7 @@ class ProjectControllerTest {
     return exchange;
   }
 
-  /** P1：非成员创建项目返回 403 且不调用项目服务。 */
+  /** P1/T15：非成员创建项目返回 404 团队不存在且不调用项目服务。 */
   @Test
   void nonMemberCannotCreateProject() {
     MockServerWebExchange exchange = exchangeWithUser(2L);
@@ -168,11 +169,12 @@ class ProjectControllerTest {
             PlatformException.class,
             () ->
                 projectController.create(new ProjectCreateDto("p", "10", null), exchange).block());
-    Assertions.assertEquals(ErrorCode.PERMISSION_DENIED, exception.getCode());
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
+    Assertions.assertEquals("团队不存在", exception.getMessage());
     Mockito.verifyNoInteractions(projectService);
   }
 
-  /** P1：非成员查询项目详情返回 403 且不调用项目服务查询。 */
+  /** P1/T15：非成员查询项目详情返回 404 团队不存在且不调用项目服务查询。 */
   @Test
   void nonMemberCannotGetProject() {
     MockServerWebExchange exchange = exchangeWithUser(2L);
@@ -181,11 +183,12 @@ class ProjectControllerTest {
     PlatformException exception =
         Assertions.assertThrows(
             PlatformException.class, () -> projectController.get(5L, exchange).block());
-    Assertions.assertEquals(ErrorCode.PERMISSION_DENIED, exception.getCode());
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
+    Assertions.assertEquals("团队不存在", exception.getMessage());
     Mockito.verify(projectService, Mockito.never()).get(Mockito.anyLong(), Mockito.anyLong());
   }
 
-  /** P1：非成员更新项目返回 403 且不调用项目服务更新。 */
+  /** P1/T15：非成员更新项目返回 404 团队不存在且不调用项目服务更新。 */
   @Test
   void nonMemberCannotUpdateProject() {
     MockServerWebExchange exchange = exchangeWithUser(2L);
@@ -196,12 +199,13 @@ class ProjectControllerTest {
             PlatformException.class,
             () ->
                 projectController.update(5L, new ProjectUpdateDto("new", null), exchange).block());
-    Assertions.assertEquals(ErrorCode.PERMISSION_DENIED, exception.getCode());
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
+    Assertions.assertEquals("团队不存在", exception.getMessage());
     Mockito.verify(projectService, Mockito.never())
         .update(Mockito.anyLong(), Mockito.anyLong(), Mockito.any());
   }
 
-  /** P1：非成员删除项目返回 403 且不调用项目服务删除。 */
+  /** P1/T15：非成员删除项目返回 404 团队不存在且不调用项目服务删除。 */
   @Test
   void nonMemberCannotDeleteProject() {
     MockServerWebExchange exchange = exchangeWithUser(2L);
@@ -210,7 +214,54 @@ class ProjectControllerTest {
     PlatformException exception =
         Assertions.assertThrows(
             PlatformException.class, () -> projectController.delete(5L, exchange).block());
-    Assertions.assertEquals(ErrorCode.PERMISSION_DENIED, exception.getCode());
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
+    Assertions.assertEquals("团队不存在", exception.getMessage());
     Mockito.verify(projectService, Mockito.never()).delete(Mockito.anyLong(), Mockito.anyLong());
+  }
+
+  /** T12：SubjectContext 缺失时项目接口返回 500 服务内部错误。 */
+  @Test
+  void missingSubjectReturnsInternal() {
+    WebTestClient client =
+        WebTestClient.bindToController(projectController)
+            .controllerAdvice(new PlatformExceptionHandler())
+            .webFilter(new TraceContextWebFilter())
+            .build();
+    client
+        .get()
+        .uri("/projects")
+        .exchange()
+        .expectStatus()
+        .isEqualTo(500)
+        .expectBody()
+        .jsonPath("$.message")
+        .isEqualTo("服务内部错误");
+  }
+
+  /** T15：非成员 HTTP 调用创建项目返回 404 团队不存在。 */
+  @Test
+  void nonMemberCreateProjectReturnsNotFoundResponse() {
+    Mockito.when(teamService.isMember(10L, 1L)).thenReturn(false);
+    WebTestClient client =
+        WebTestClient.bindToController(projectController)
+            .controllerAdvice(new PlatformExceptionHandler())
+            .webFilter(new TraceContextWebFilter())
+            .webFilter(
+                (exchange, chain) -> {
+                  SubjectContext.setSubject(exchange, 1L);
+                  return chain.filter(exchange);
+                })
+            .build();
+    client
+        .post()
+        .uri("/projects")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"name\":\"p\",\"teamId\":\"10\"}")
+        .exchange()
+        .expectStatus()
+        .isNotFound()
+        .expectBody()
+        .jsonPath("$.message")
+        .isEqualTo("团队不存在");
   }
 }

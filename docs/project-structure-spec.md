@@ -92,10 +92,12 @@ wcow/
 | --- | --- | --- |
 | `platform-java` 的 `common..` | JDK、Spring、Spring Data Redis、Jackson（`tools.jackson`）、Log4j2 | `config..`、`feature..`、`gateway..`、`web..`、`logging..` |
 | `platform-java` 的 `config..` | `common..`、MyBatis、Spring | `feature..`、`gateway..`、`web..` |
-| `platform-java` 的 `feature/auth..` | `common..`、`config..`、`logging..`、`feature/user/api..` | 其他 feature 非 api 包、`gateway..` |
-| `platform-java` 的 `feature/user..` | `common..`、`config..`、`logging..` | 其他全部 feature 包、`gateway..` |
+| `platform-java` 的 `feature/auth..` | `common..`、`config..`、`logging..`、`feature/user/api..`、`feature/email/api..`、`feature/audit/api..` | 其他 feature 非 api 包、`gateway..` |
+| `platform-java` 的 `feature/user..` | `common..`、`config..`、`logging..`、`feature/email/api..`、`feature/audit/api..` | 其他 feature 非 api 包、`gateway..` |
+| `platform-java` 的 `feature/email..` | `common..`、`config..`、`logging..` | 其他全部 feature 包、`gateway..` |
+| `platform-java` 的 `feature/audit..` | `common..`、`config..`、`logging..` | 其他全部 feature 包、`gateway..` |
 | `platform-java` 的 `feature/health..` | `common..`、`config..`、`logging..` | 其他全部 feature 包、`gateway..` |
-| `platform-java` 的 `feature/team..` | `common..`、`config..`、`logging..`、`feature/project/api..` | 其他 feature 非 api 包、`gateway..` |
+| `platform-java` 的 `feature/team..` | `common..`、`config..`、`logging..`、`feature/project/api..`、`feature/user/api..` | 其他 feature 非 api 包、`gateway..` |
 | `platform-java` 的 `feature/project..` | `common..`、`config..`、`logging..`、`feature/team/api..` | 其他 feature 非 api 包、`gateway..` |
 | `platform-java` 的 `gateway..` | `common..`、`logging..`、Spring WebFlux | `feature..`、`config..` |
 | `platform-java` 的 `logging..` 与 `web..` | `common..`、Spring、Log4j2 | `feature..`、`gateway..`、`config..` |
@@ -104,9 +106,11 @@ wcow/
 | `web` | Next.js、React | 后端服务实现代码 |
 
 ```text
-feature/auth ──> feature/user/api ──> common
-feature/team ──> feature/project/api ──> common
+feature/auth ──> feature/user/api / feature/email/api / feature/audit/api ──> common
+feature/user ──> feature/email/api / feature/audit/api ──> common
+feature/team ──> feature/project/api / feature/user/api ──> common
 feature/project ──> feature/team/api（仅 ProjectController 判权）
+feature/email / feature/audit ──> common
 config ──> common
 gateway / web / logging ──> common
 ```
@@ -115,7 +119,7 @@ gateway / web / logging ──> common
 
 | 模块 | 测试目录 |
 | --- | --- |
-| `platform-java` | `src/test/java/com/wcow/platform/`：`common/trace/TraceContextDtoTest`、`common/util/{BcryptUtilTest,RespUtilTest,RedisUtilTest}`、`common/serialization/JsonSerializerTest`、`feature/health/HealthControllerTest`、`feature/auth/{AuthFlowIntegrationTest,JwtUtilTest,SessionServiceTest,AuthWebFilterTest}`、`feature/user/{UserServiceTest,UserControllerTest}`、`feature/team/{TeamServiceTest,InviteServiceTest,TeamControllerTest}`、`feature/project/{ProjectServiceTest,ProjectControllerTest}`、`logging/JsonLogLayoutTest`、`web/{TraceContextWebFilterTest,PlatformExceptionHandlerTest,IdempotencyWebFilterTest,NotImplementedStubControllerTest}`、`gateway/{McpProxyControllerTest,LlmToolControllerTest,McpProxyClientTest,McpErrorNormalizerTest}`、`architecture/{ArchitectureTest,ErrorCodeContractTest,ToolCatalogContractTest}`、`support/LogCapture` |
+| `platform-java` | `src/test/java/com/wcow/platform/`：`common/trace/TraceContextDtoTest`、`common/util/{BcryptUtilTest,RespUtilTest,RedisUtilTest}`、`common/serialization/JsonSerializerTest`、`feature/health/HealthControllerTest`、`feature/auth/{AuthFlowIntegrationTest,JwtUtilTest,SessionServiceTest,AuthWebFilterTest,SessionControllerTest,PasswordResetServiceTest,PasswordResetControllerTest}`、`feature/user/{UserServiceTest,UserControllerTest,EmailCodeControllerTest}`、`feature/email/EmailCodeServiceTest`、`feature/audit/{AuditLogServiceTest,AuditPendingConsumerTest}`、`feature/team/{TeamServiceTest,InviteServiceTest,TeamControllerTest}`、`feature/project/{ProjectServiceTest,ProjectControllerTest}`、`logging/JsonLogLayoutTest`、`web/{TraceContextWebFilterTest,PlatformExceptionHandlerTest,IdempotencyWebFilterTest,NotImplementedStubControllerTest}`、`gateway/{McpProxyControllerTest,LlmToolControllerTest,McpProxyClientTest,McpErrorNormalizerTest}`、`architecture/{ArchitectureTest,ErrorCodeContractTest,ToolCatalogContractTest}`、`support/LogCapture` |
 | `mcp-code-go` | 与源码同包的 `*_test.go`：`internal/logging/logging_test.go`、`internal/server/server_test.go`、`internal/server/trace_test.go`、`internal/contract/contract_test.go` |
 | `mcp-intel-python` | `tests/`（`test_health.py`、`test_logging.py`、`test_tools.py`、`test_contract.py`） |
 | `mcp-sandbox-rust` | `src/logging.rs` 内 `#[cfg(test)]`、`src/server.rs` 内 `#[cfg(test)]`、`tests/`（`contract_test.rs`、`health_test.rs`、`main_error_test.rs`） |
@@ -127,10 +131,10 @@ gateway / web / logging ──> common
 
 1. `com.wcow.platform.common..` 不依赖 `com.wcow.platform.feature..` 与 `com.wcow.platform.gateway..`。
 2. `com.wcow.platform.config..` 不依赖 `com.wcow.platform.feature..` 与 `com.wcow.platform.gateway..`。
-3. `com.wcow.platform.feature.auth..` 只允许依赖 `com.wcow.platform.feature.user.api..` 一个 feature api 包，不得依赖其他 feature 包。
-4. `com.wcow.platform.feature.team..` 只允许依赖 `com.wcow.platform.feature.project.api..`。
+3. `com.wcow.platform.feature.auth..` 只允许依赖 `com.wcow.platform.feature.user.api..`、`com.wcow.platform.feature.email.api..`、`com.wcow.platform.feature.audit.api..`，不得依赖其他 feature 包。
+4. `com.wcow.platform.feature.team..` 只允许依赖 `com.wcow.platform.feature.project.api..`、`com.wcow.platform.feature.user.api..`。
 5. `com.wcow.platform.feature.project..` 只允许依赖 `com.wcow.platform.feature.team.api..`。
-6. `com.wcow.platform.feature.user..`、`com.wcow.platform.feature.health..` 不依赖任何其他 feature 包。
+6. `com.wcow.platform.feature.user..` 只允许依赖 `com.wcow.platform.feature.email.api..`、`com.wcow.platform.feature.audit.api..`；`com.wcow.platform.feature.email..`、`com.wcow.platform.feature.audit..`、`com.wcow.platform.feature.health..` 不依赖任何其他 feature 包。
 7. `com.wcow.platform.gateway..` 不依赖 `com.wcow.platform.feature..`、`com.wcow.platform.config..`；`web..`、`logging..` 不依赖 `feature..`、`gateway..`、`config..`。
 8. `feature/*/api` 内接口均存在生产实现类。
 9. `ErrorCode` 枚举名称集合等于 `contracts/common/error.schema.json` 的 `code` 枚举与 `contracts.py` `ERROR_CODES`。

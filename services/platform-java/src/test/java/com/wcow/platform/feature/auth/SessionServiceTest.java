@@ -70,15 +70,39 @@ class SessionServiceTest {
   }
 
   /**
-   * 断言抛出指定错误码与消息的平台异常。
+   * 断言抛出 403 登录过期平台异常。
    *
    * @param executable 被测操作
    * @param message 期望消息
    */
   private static void assertExpired(Executable executable, String message) {
     PlatformException exception = Assertions.assertThrows(PlatformException.class, executable);
-    Assertions.assertEquals(ErrorCode.UNAUTHENTICATED, exception.getCode());
+    Assertions.assertEquals(ErrorCode.LOGIN_EXPIRED, exception.getCode());
     Assertions.assertEquals(message, exception.getMessage());
+  }
+
+  /**
+   * 断言抛出 401 未登录平台异常。
+   *
+   * @param executable 被测操作
+   */
+  private static void assertNotLoggedIn(Executable executable) {
+    PlatformException exception = Assertions.assertThrows(PlatformException.class, executable);
+    Assertions.assertEquals(ErrorCode.UNAUTHENTICATED, exception.getCode());
+    Assertions.assertEquals("未登录", exception.getMessage());
+  }
+
+  /**
+   * 构造指定主体声明的令牌。
+   *
+   * @param secret 签名密钥
+   * @param subject 主体声明
+   * @param version 会话版本号
+   * @return 令牌字符串
+   */
+  private String tokenWithSubject(String secret, String subject, long version) {
+    long now = Instant.now().getEpochSecond();
+    return jwtUtil.encode(new JwtUtil.Payload(subject, now, now + 3600, version), secret);
   }
 
   /** S1：签发后会话版本与令牌 ver 一致，TTL 为 7 天。 */
@@ -105,6 +129,34 @@ class SessionServiceTest {
     Assertions.assertEquals("7", access.sub());
   }
 
+  /** T4：auth 与 refresh 输入签名合法但 sub 非十进制数字令牌返回 401 未登录。 */
+  @Test
+  void authAndRefreshRejectNonNumericSubject() {
+    String badAccess = tokenWithSubject(ACCESS_SECRET, "abc", 1);
+    String badRefresh = tokenWithSubject(REFRESH_SECRET, "abc", 1);
+    assertNotLoggedIn(() -> sessionService.auth(badAccess).block());
+    assertNotLoggedIn(() -> sessionService.refresh(badRefresh).block());
+  }
+
+  /** T5：refresh 输入非法签名令牌返回 401 未登录，输入过期 refreshToken 返回 403 登录过期。 */
+  @Test
+  void refreshRejectsBadSignatureAndExpiredToken() {
+    String accessSigned = token(ACCESS_SECRET, 3600, 1);
+    assertNotLoggedIn(() -> sessionService.refresh(accessSigned).block());
+    long now = Instant.now().getEpochSecond();
+    String expiredRefresh =
+        jwtUtil.encode(
+            new JwtUtil.Payload(Long.toString(USER_ID), now - 100, now - 10, 1), REFRESH_SECRET);
+    assertExpired(() -> sessionService.refresh(expiredRefresh).block(), "登录过期");
+  }
+
+  /** T6：logout 输入均无法解析的 refreshToken 与 accessToken 返回 403 登录过期。 */
+  @Test
+  void logoutWithUnparseableTokensReturnsLoginExpired() {
+    assertExpired(
+        () -> sessionService.logout("bad.refresh.token", "bad.access.token").block(), "登录过期");
+  }
+
   /** S2：Redis 会话版本与令牌不一致返回登录过期。 */
   @Test
   void authRejectsVersionMismatch() {
@@ -113,7 +165,7 @@ class SessionServiceTest {
     assertExpired(() -> sessionService.auth(accessToken).block(), "登录过期");
   }
 
-  /** S3：会话 key 不存在返回登录过期。 */
+  /** T3/S3：会话 key 不存在返回 403 登录过期。 */
   @Test
   void authRejectsMissingSession() {
     String accessToken = token(ACCESS_SECRET, 3600, 1);

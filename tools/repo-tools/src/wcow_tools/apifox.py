@@ -1,19 +1,22 @@
 """Apifox 接口同步模块。
 
-通过 Apifox 开放 API 与项目接口 API 完成两类操作：
-``sync_openapi`` 将 OpenAPI 契约整体导入项目；
-``add_endpoint`` 新增单个 HTTP 接口，并写入请求头、请求体与前后置脚本。
+通过 Apifox 开放 API 与项目接口 API 完成三类操作：
+``sync_openapi`` 按本地 OpenAPI 契约与远端接口差异最小化创建或更新接口，并维护脚本库；
+``add_endpoint`` 新增单个 HTTP 接口，并写入请求头、请求体与前后置脚本；
+``check_sync`` 导出远端 OpenAPI 文档并与本地契约比对差异。
 令牌与项目 ID 优先读取命令行参数，其次进程环境变量，最后读取
 ``infra/secrets/apifox.json``。
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -35,6 +38,19 @@ IGNORE_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/mcp/mcp-sandbox"),
     }
 )
+FORM_MEDIA_TYPE = "application/x-www-form-urlencoded"
+MERGE_PATCH_MEDIA_TYPE = "application/merge-patch+json"
+
+# 固定脚本库条目名称
+SESSION_EXTRACT_LIBRARY = "wcow-token-extract"
+TOKEN_REFRESH_LIBRARY = "wcow-token-refresh"
+CONTENT_TYPE_FORM_LIBRARY = "wcow-content-type-form"
+CONTENT_TYPE_MERGE_PATCH_LIBRARY = "wcow-content-type-merge-patch"
+TOKEN_LIBRARY_NAMES = frozenset({SESSION_EXTRACT_LIBRARY, TOKEN_REFRESH_LIBRARY})
+CONTENT_TYPE_LIBRARY_NAMES = frozenset(
+    {CONTENT_TYPE_FORM_LIBRARY, CONTENT_TYPE_MERGE_PATCH_LIBRARY}
+)
+
 # 登录与刷新接口后置脚本：2xx 响应时把令牌写入 Apifox 环境变量
 SESSION_EXTRACT_SCRIPT = """if (pm.response.code >= 200 && pm.response.code < 300) {
   const json = pm.response.json();
@@ -44,20 +60,9 @@ SESSION_EXTRACT_SCRIPT = """if (pm.response.code >= 200 && pm.response.code < 30
     console.log("set accessToken: " + json.accessToken);
   }
 }"""
-# 受保护接口后置脚本：令牌失效时使用 refreshToken 调用刷新接口并写回新令牌
+# 受保护接口后置脚本：401 未登录或 403 登录过期时使用 refreshToken 调用刷新接口并写回新令牌
 TOKEN_REFRESH_SCRIPT = """function needRefresh() {
-  if (pm.response.code == 401) {
-    return true;
-  }
-  if (pm.response.code == 403) {
-    try {
-      const body = pm.response.json();
-      return !!(body && body.code == "UNAUTHENTICATED");
-    } catch (e) {
-      return false;
-    }
-  }
-  return false;
+  return pm.response.code == 401 || pm.response.code == 403;
 }
 if (needRefresh()) {
   const refreshToken = pm.environment.get("refreshToken");
@@ -93,6 +98,37 @@ if (needRefresh()) {
 }"""
 
 
+def _content_type_script(content_type: str) -> str:
+    """构造在请求发送前强制覆盖 Content-Type 的前置脚本。
+
+    Apifox 接口用例会保存独立的请求体类型，运行用例时可能仍发送 application/json，
+    通过前置脚本在发送前覆盖请求头可保证所有运行方式都携带契约要求的媒体类型。
+
+    参数：
+        content_type: 契约声明的请求体媒体类型。
+    返回：
+        前置脚本内容。
+    """
+    return (
+        "pm.request.headers.upsert({\n"
+        '  key: "Content-Type",\n'
+        f'  value: "{content_type}"\n'
+        "});"
+    )
+
+
+CONTENT_TYPE_FORM_SCRIPT = _content_type_script(FORM_MEDIA_TYPE)
+CONTENT_TYPE_MERGE_PATCH_SCRIPT = _content_type_script(MERGE_PATCH_MEDIA_TYPE)
+
+# 脚本库固定四条脚本名称与内容映射
+SCRIPT_LIBRARY_SCRIPTS: dict[str, str] = {
+    SESSION_EXTRACT_LIBRARY: SESSION_EXTRACT_SCRIPT,
+    TOKEN_REFRESH_LIBRARY: TOKEN_REFRESH_SCRIPT,
+    CONTENT_TYPE_FORM_LIBRARY: CONTENT_TYPE_FORM_SCRIPT,
+    CONTENT_TYPE_MERGE_PATCH_LIBRARY: CONTENT_TYPE_MERGE_PATCH_SCRIPT,
+}
+
+
 class ApifoxError(RuntimeError):
     """Apifox 配置或 API 调用错误。"""
 
@@ -104,6 +140,38 @@ class ApifoxConfig:
     token: str
     project_id: str
     base_url: str
+
+
+@dataclass(frozen=True)
+class ScriptNeed:
+    """接口所需脚本的原始描述，尚未决定引用脚本库还是内联写入。
+
+    属性：
+        field: 处理器所属字段，``preProcessors`` 或 ``postProcessors``。
+        timing: 执行时机，``prerequest`` 或 ``postresponse``。
+        library_name: 对应脚本库条目名称，单接口自定义脚本为 ``None``。
+        script: 脚本文本。
+    """
+
+    field: str
+    timing: str
+    library_name: str | None
+    script: str
+
+
+@dataclass(frozen=True)
+class ScriptSpec:
+    """接口所需脚本的最终处理器项。
+
+    属性：
+        field: 处理器所属字段，``preProcessors`` 或 ``postProcessors``。
+        timing: 执行时机，``prerequest`` 或 ``postresponse``。
+        processor: 写入接口的处理器项，内联脚本或脚本库引用。
+    """
+
+    field: str
+    timing: str
+    processor: dict[str, Any]
 
 
 def _read_json_file(path: Path) -> dict[str, Any]:
@@ -184,6 +252,7 @@ def _request(
         headers={
             "Authorization": f"Bearer {config.token}",
             "X-Apifox-Api-Version": API_VERSION,
+            "X-Project-Id": config.project_id,
             "Content-Type": "application/json",
             "Accept": "application/json",
             "User-Agent": "wcow-tools",
@@ -197,6 +266,8 @@ def _request(
         raise ApifoxError(f"Apifox API 请求失败 {error.code}: {path} -> {detail}") from error
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         raise ApifoxError(f"Apifox API 网络错误: {path} -> {error}") from error
+    if not raw.strip():
+        return {}
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as error:
@@ -268,6 +339,24 @@ def _script_item(script: str, timing: str) -> dict[str, Any]:
     }
 
 
+def _library_script_item(entry: dict[str, Any], timing: str) -> dict[str, Any]:
+    """构造引用脚本库条目的处理器项，不写入内联脚本内容。
+
+    参数：
+        entry: 脚本库条目，需包含 ``id`` 与 ``name``。
+        timing: 执行时机，``prerequest`` 或 ``postresponse``。
+    返回：
+        引用脚本库条目的处理器项。
+    """
+    return {
+        "executionTiming": timing,
+        "defaultEnable": True,
+        "enable": True,
+        "data": [entry.get("id")],
+        "type": "commonScript",
+    }
+
+
 def _list_folders(config: ApifoxConfig) -> list[dict[str, Any]]:
     """获取项目接口目录列表。"""
     payload = _request(
@@ -309,6 +398,84 @@ def _resolve_folder(config: ApifoxConfig, folder_path: str | None) -> int:
         parent_id = int(created["id"])
         folders = _list_folders(config)
     return parent_id
+
+
+def _list_script_library(config: ApifoxConfig) -> list[dict[str, Any]]:
+    """获取项目脚本库条目列表。
+
+    参数：
+        config: Apifox 访问配置。
+    返回：
+        脚本库条目列表；远端未返回列表时返回空列表。
+    """
+    payload = _request(
+        config,
+        "GET",
+        f"/api/v1/projects/{config.project_id}/api-case-scripts",
+    )
+    data = payload.get("data")
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, dict)]
+    if isinstance(data, dict):
+        items = data.get("list")
+        if isinstance(items, list):
+            return [item for item in items if isinstance(item, dict)]
+    return []
+
+
+def _script_library_content(entry: dict[str, Any]) -> str:
+    """读取脚本库条目的脚本内容，兼容 ``script`` 与 ``content`` 字段。"""
+    for key in ("script", "content"):
+        value = entry.get(key)
+        if isinstance(value, str):
+            return value
+    return ""
+
+
+def _upsert_script_library_script(
+    config: ApifoxConfig, name: str, script: str
+) -> tuple[dict[str, Any], bool]:
+    """按名称写入或更新脚本库条目，内容一致时跳过。
+
+    参数：
+        config: Apifox 访问配置。
+        name: 脚本库条目名称。
+        script: 脚本内容。
+    返回：
+        脚本库条目对象与是否发生创建或更新的标记。
+    """
+    base_path = "/api/v1/api-case-scripts"
+    existing = next(
+        (entry for entry in _list_script_library(config) if entry.get("name") == name),
+        None,
+    )
+    if existing is None:
+        payload = {"name": name, "description": "", "content": script}
+        result = _request(config, "POST", base_path, payload)
+        created = result.get("data")
+        entry = created if isinstance(created, dict) else payload
+        entry = dict(entry)
+        entry.setdefault("name", name)
+        entry.setdefault("content", script)
+        return entry, True
+    if _script_library_content(existing) == script and existing.get("enable", True):
+        return existing, False
+    entry_id = existing.get("id")
+    if entry_id is None:
+        raise ApifoxError(f"Apifox 脚本库条目缺少 id: {name}")
+    payload = {
+        "name": name,
+        "description": existing.get("description") or "",
+        "content": script,
+    }
+    result = _request(config, "PUT", f"{base_path}/{entry_id}", payload)
+    updated = result.get("data")
+    entry = updated if isinstance(updated, dict) else payload
+    entry = dict(entry)
+    entry.setdefault("id", entry_id)
+    entry.setdefault("name", name)
+    entry.setdefault("content", script)
+    return entry, True
 
 
 def add_endpoint(
@@ -364,14 +531,23 @@ def add_endpoint(
     folder_id = _resolve_folder(config, folder)
     header_items = [_parse_header(item) for item in (headers or [])]
     request_body: dict[str, Any] | None = None
+    content_type = "application/json"
     if body is not None:
         raw_body = _load_value(body, repo_root)
         try:
             parsed_body = json.loads(raw_body)
         except json.JSONDecodeError as error:
             raise ApifoxError(f"请求体不是合法 JSON: {error}") from error
+        content_type = next(
+            (
+                str(item.get("example", ""))
+                for item in header_items
+                if item["name"].lower() == "content-type"
+            ),
+            "",
+        ) or "application/json"
         request_body = {
-            "type": "application/json",
+            "type": "raw" if content_type != "application/json" else "application/json",
             "jsonSchema": _infer_schema(parsed_body),
             "parameters": [],
             "required": False,
@@ -380,6 +556,8 @@ def add_endpoint(
             "example": json.dumps(parsed_body, ensure_ascii=False),
             "description": "",
         }
+        if content_type != "application/json":
+            request_body["mediaType"] = content_type
         if not any(item["name"].lower() == "content-type" for item in header_items):
             header_items.insert(0, _parse_header("Content-Type: application/json"))
     payload: dict[str, Any] = {
@@ -398,6 +576,10 @@ def add_endpoint(
     if pre_script:
         payload["preProcessors"] = [
             _script_item(_load_value(pre_script, repo_root), "prerequest")
+        ]
+    elif body is not None and content_type != "application/json":
+        payload["preProcessors"] = [
+            _script_item(_content_type_script(content_type), "prerequest")
         ]
     if post_script:
         payload["postProcessors"] = [
@@ -439,138 +621,520 @@ def _list_http_apis(config: ApifoxConfig) -> list[dict[str, Any]]:
     return items
 
 
-def _endpoint_payload(item: dict[str, Any], script: str | None) -> dict[str, Any]:
-    """构造更新接口定义的请求体，并按需写入指定后置脚本。
+def _resolved_parameters(
+    document: dict[str, Any], operation: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """解析操作参数列表中的本地 ``$ref`` 引用。
 
     参数：
-        item: Apifox 远端接口定义对象。
-        script: 后置脚本内容；为 ``None`` 时保留远端原有后置脚本。
+        document: 本地 OpenAPI 文档。
+        operation: 操作定义对象。
     返回：
-        更新接口定义的请求体。
+        解析后的参数对象列表。
     """
-    payload: dict[str, Any] = {
-        "name": item.get("name"),
-        "method": item.get("method"),
-        "path": item.get("path"),
-        "folderId": item.get("folderId"),
-        "status": item.get("status"),
-        "description": item.get("description") or "",
-        "tags": item.get("tags") or [],
-        "parameters": item.get("parameters")
-        or {"path": [], "query": [], "header": [], "cookie": []},
-        "responses": item.get("responses") or [],
-        "preProcessors": item.get("preProcessors") or [],
-        "postProcessors": (
-            [_script_item(script, "postresponse")]
-            if script is not None
-            else item.get("postProcessors") or []
-        ),
-    }
-    if item.get("requestBody"):
-        payload["requestBody"] = item["requestBody"]
-    return payload
+    parameters = operation.get("parameters")
+    if not isinstance(parameters, list):
+        return []
+    components = document.get("components")
+    definitions = components.get("parameters") if isinstance(components, dict) else None
+    resolved: list[dict[str, Any]] = []
+    for parameter in parameters:
+        if not isinstance(parameter, dict):
+            continue
+        if "$ref" in parameter:
+            ref = str(parameter["$ref"])
+            key = ref.rsplit("/", 1)[-1]
+            target = definitions.get(key) if isinstance(definitions, dict) else None
+            if isinstance(target, dict):
+                resolved.append(target)
+            continue
+        resolved.append(parameter)
+    return resolved
 
 
-def _with_content_type_header(
-    item: dict[str, Any], content_type: str
-) -> tuple[dict[str, Any], bool]:
-    """为非 JSON 请求体补充显式 Content-Type 请求头并同步媒体类型。
+def _operation_has_authorization_header(
+    document: dict[str, Any], operation: dict[str, Any]
+) -> bool:
+    """判断本地操作是否声明了 Authorization 请求头参数。"""
+    for parameter in _resolved_parameters(document, operation):
+        if parameter.get("name") == "Authorization" and parameter.get("in") == "header":
+            return True
+    return False
 
-    Apifox 发送请求时按 Body 类型自动生成 Content-Type，非 application/json 的媒体类型
-    必须通过显式请求头覆盖，否则会被发送为 application/json 导致服务端返回 415。
+
+def _parameter_example(parameter: dict[str, Any]) -> str:
+    """提取本地参数示例值，优先显式 example 与 schema 默认值。"""
+    example = parameter.get("example")
+    if example is not None:
+        return str(example)
+    schema = parameter.get("schema")
+    if isinstance(schema, dict):
+        for key in ("default", "const"):
+            if schema.get(key) is not None:
+                return str(schema[key])
+        enum = schema.get("enum")
+        if isinstance(enum, list) and enum:
+            return str(enum[0])
+    return ""
+
+
+def _parameters_payload(
+    document: dict[str, Any], operation: dict[str, Any], content_type: str
+) -> dict[str, list[dict[str, Any]]]:
+    """将本地 OpenAPI 参数转换为 Apifox 接口参数分组结构。
 
     参数：
-        item: Apifox 远端接口定义对象。
+        document: 本地 OpenAPI 文档。
+        operation: 操作定义对象。
+        content_type: 请求体媒体类型，非 JSON 时补充显式 Content-Type 请求头。
+    返回：
+        按 path/query/header/cookie 分组的 Apifox 参数结构。
+    """
+    groups: dict[str, list[dict[str, Any]]] = {
+        "path": [],
+        "query": [],
+        "header": [],
+        "cookie": [],
+    }
+    for parameter in _resolved_parameters(document, operation):
+        location = str(parameter.get("in") or "")
+        if location not in groups:
+            continue
+        schema = parameter.get("schema")
+        schema_type = schema.get("type") if isinstance(schema, dict) else None
+        groups[location].append(
+            {
+                "name": str(parameter.get("name") or ""),
+                "required": bool(parameter.get("required", False)),
+                "enable": True,
+                "description": str(parameter.get("description") or ""),
+                "example": _parameter_example(parameter),
+                "type": str(schema_type or "string"),
+            }
+        )
+    if content_type and content_type != "application/json":
+        header_item = _parse_header(f"Content-Type: {content_type}")
+        headers = [
+            header_item
+            if str(header.get("name", "")).lower() == "content-type"
+            else header
+            for header in groups["header"]
+        ]
+        if not any(str(header.get("name", "")).lower() == "content-type" for header in headers):
+            headers = [header_item, *headers]
+        groups["header"] = headers
+    return groups
+
+
+def _request_body_payload(
+    document: dict[str, Any], operation: dict[str, Any], content_type: str
+) -> dict[str, Any] | None:
+    """将本地 OpenAPI 请求体转换为 Apifox 接口请求体结构。
+
+    参数：
+        document: 本地 OpenAPI 文档。
+        operation: 操作定义对象。
+        content_type: 请求体媒体类型。
+    返回：
+        Apifox 请求体结构；无请求体时返回 ``None``。
+    """
+    if not content_type:
+        return None
+    request_body = operation.get("requestBody")
+    if not isinstance(request_body, dict):
+        return None
+    content = request_body.get("content")
+    media = content.get(content_type) if isinstance(content, dict) else None
+    schema = media.get("schema") if isinstance(media, dict) else None
+    json_schema: dict[str, Any] = {}
+    if isinstance(schema, dict) and "$ref" not in schema:
+        json_schema = copy.deepcopy(schema)
+    body: dict[str, Any] = {
+        "type": "raw" if content_type != "application/json" else "application/json",
+        "jsonSchema": json_schema,
+        "parameters": [],
+        "required": bool(request_body.get("required", False)),
+        "additionalContentTypes": [],
+        "oasExtensions": "",
+        "example": "",
+        "description": "",
+    }
+    if content_type != "application/json":
+        body["mediaType"] = content_type
+    return body
+
+
+def _script_needs(
+    method: str,
+    path: str,
+    operation: dict[str, Any],
+    content_type: str,
+    document: dict[str, Any],
+) -> list[ScriptNeed]:
+    """计算单个本地操作所需的脚本清单。
+
+    参数：
+        method: 大写 HTTP 方法。
+        path: 接口路径。
+        operation: 本地操作定义对象。
+        content_type: 请求体媒体类型。
+        document: 本地 OpenAPI 文档。
+    返回：
+        所需脚本描述列表。
+    """
+    needs: list[ScriptNeed] = []
+    if content_type and content_type != "application/json":
+        if content_type == FORM_MEDIA_TYPE:
+            needs.append(
+                ScriptNeed(
+                    "preProcessors",
+                    "prerequest",
+                    CONTENT_TYPE_FORM_LIBRARY,
+                    CONTENT_TYPE_FORM_SCRIPT,
+                )
+            )
+        elif content_type == MERGE_PATCH_MEDIA_TYPE:
+            needs.append(
+                ScriptNeed(
+                    "preProcessors",
+                    "prerequest",
+                    CONTENT_TYPE_MERGE_PATCH_LIBRARY,
+                    CONTENT_TYPE_MERGE_PATCH_SCRIPT,
+                )
+            )
+        else:
+            needs.append(
+                ScriptNeed(
+                    "preProcessors",
+                    "prerequest",
+                    None,
+                    _content_type_script(content_type),
+                )
+            )
+    if (method == "POST" and path == "/api/sessions") or (
+        method == "PATCH" and path == "/api/sessions/current"
+    ):
+        needs.append(
+            ScriptNeed(
+                "postProcessors",
+                "postresponse",
+                SESSION_EXTRACT_LIBRARY,
+                SESSION_EXTRACT_SCRIPT,
+            )
+        )
+    elif _operation_has_authorization_header(document, operation):
+        needs.append(
+            ScriptNeed(
+                "postProcessors",
+                "postresponse",
+                TOKEN_REFRESH_LIBRARY,
+                TOKEN_REFRESH_SCRIPT,
+            )
+        )
+    return needs
+
+
+def _build_script_specs(
+    needs: list[ScriptNeed], library_entries: dict[str, dict[str, Any]]
+) -> list[ScriptSpec]:
+    """按脚本库写入结果构造最终处理器项，多接口共享脚本引用脚本库，单接口保持内联。"""
+    specs: list[ScriptSpec] = []
+    for need in needs:
+        if need.library_name and need.library_name in library_entries:
+            processor = _library_script_item(library_entries[need.library_name], need.timing)
+        else:
+            processor = _script_item(need.script, need.timing)
+        specs.append(ScriptSpec(need.field, need.timing, processor))
+    return specs
+
+
+def _is_managed_processor(processor: Any, field: str) -> bool:
+    """判断远端处理器项是否由同步工具托管的目标脚本项。
+
+    参数：
+        processor: 远端处理器项。
+        field: 处理器所属字段，``preProcessors`` 或 ``postProcessors``。
+    返回：
+        属于目标脚本项时返回 True。
+    """
+    if not isinstance(processor, dict):
+        return False
+    processor_type = str(processor.get("type") or "")
+    if processor_type == "commonScript":
+        return field in {"preProcessors", "postProcessors"}
+    data = processor.get("data")
+    if not isinstance(data, str):
+        return False
+    if field == "postProcessors":
+        looks_like_refresh = "pm.sendRequest" in data and "/api/sessions/current" in data
+        looks_like_extract = (
+            "pm.response.code >= 200" in data
+            and "accessToken" in data
+            and "refreshToken" in data
+            and "pm.sendRequest" not in data
+        )
+        return looks_like_refresh or looks_like_extract
+    if field == "preProcessors":
+        return "pm.request.headers.upsert" in data and '"Content-Type"' in data
+    return False
+
+
+def _processor_matches(existing: dict[str, Any], desired: dict[str, Any]) -> bool:
+    """判断远端处理器项与期望处理器项语义一致。"""
+    if existing == desired:
+        return True
+    if existing.get("type") != desired.get("type"):
+        return False
+    if desired.get("type") == "customScript":
+        return (
+            existing.get("data") == desired.get("data")
+            and existing.get("executionTiming") == desired.get("executionTiming")
+            and existing.get("enable", True) == desired.get("enable", True)
+            and existing.get("defaultEnable", True) == desired.get("defaultEnable", True)
+        )
+    if desired.get("type") == "commonScript":
+        return (
+            existing.get("data") == desired.get("data")
+            and existing.get("executionTiming") == desired.get("executionTiming")
+            and existing.get("enable", True) == desired.get("enable", True)
+            and existing.get("defaultEnable", True) == desired.get("defaultEnable", True)
+        )
+    return False
+
+
+def _diff_processors(
+    current: Any, desired_items: list[dict[str, Any]], field: str
+) -> list[dict[str, Any]] | None:
+    """计算处理器列表差异，仅新增、替换或移除目标脚本项。
+
+    参数：
+        current: 远端当前处理器列表。
+        desired_items: 期望写入的目标处理器项列表。
+        field: 处理器所属字段。
+    返回：
+        需要变更时返回新的处理器列表，无需变更时返回 ``None``。
+    """
+    current_list = current if isinstance(current, list) else []
+    managed = [
+        processor
+        for processor in current_list
+        if _is_managed_processor(processor, field)
+    ]
+    if len(managed) == len(desired_items) and all(
+        _processor_matches(existing, desired)
+        for existing, desired in zip(managed, desired_items)
+    ):
+        return None
+    new_list: list[dict[str, Any]] = []
+    inserted = False
+    for processor in current_list:
+        if _is_managed_processor(processor, field):
+            if not inserted:
+                new_list.extend(desired_items)
+                inserted = True
+            continue
+        new_list.append(processor)
+    if not inserted:
+        new_list.extend(desired_items)
+    if new_list == current_list:
+        return None
+    return new_list
+
+
+def _diff_content_type_header(
+    item: dict[str, Any], content_type: str
+) -> dict[str, Any] | None:
+    """计算参数差异，仅新增或替换 Content-Type 请求头一项。
+
+    参数：
+        item: 远端接口定义对象。
         content_type: 契约声明的请求体媒体类型。
     返回：
-        处理后的接口定义对象与是否发生变更的标记。
+        需要变更时返回新的参数结构，无需变更时返回 ``None``。
     """
     if not content_type or content_type == "application/json":
-        return item, False
-    updated = dict(item)
-    changed = False
-    parameters = updated.get("parameters")
+        return None
+    parameters = item.get("parameters")
     if not isinstance(parameters, dict):
         parameters = {"path": [], "query": [], "header": [], "cookie": []}
     headers = parameters.get("header")
     if not isinstance(headers, list):
         headers = []
-    existing = next(
+    desired = _parse_header(f"Content-Type: {content_type}")
+    existing_index = next(
         (
-            header
-            for header in headers
-            if isinstance(header, dict) and str(header.get("name", "")).lower() == "content-type"
+            index
+            for index, header in enumerate(headers)
+            if isinstance(header, dict)
+            and str(header.get("name", "")).lower() == "content-type"
         ),
         None,
     )
-    if (
-        existing is None
-        or str(existing.get("example", "")) != content_type
-        or not existing.get("enable", True)
-    ):
-        header_item = _parse_header(f"Content-Type: {content_type}")
-        if existing is not None:
-            headers = [header_item if header is existing else header for header in headers]
-        else:
-            headers = [header_item, *headers]
-        new_parameters = dict(parameters)
-        new_parameters["header"] = headers
-        updated["parameters"] = new_parameters
-        changed = True
-    request_body = updated.get("requestBody")
-    if isinstance(request_body, dict) and request_body.get("mediaType") != content_type:
-        new_body = dict(request_body)
-        new_body["mediaType"] = content_type
-        updated["requestBody"] = new_body
-        changed = True
-    return updated, changed
+    if existing_index is not None:
+        existing = headers[existing_index]
+        if (
+            str(existing.get("example", "")) == content_type
+            and existing.get("enable", True)
+            and existing.get("required", True) == desired["required"]
+        ):
+            return None
+        new_headers = [
+            desired if index == existing_index else header
+            for index, header in enumerate(headers)
+        ]
+    else:
+        new_headers = [desired, *headers]
+    new_parameters = dict(parameters)
+    new_parameters["header"] = new_headers
+    return new_parameters
 
 
-def configure_endpoint_scripts(
-    config: ApifoxConfig,
-    content_types: dict[tuple[str, str], str] | None = None,
-) -> int:
-    """为登录/刷新接口写入令牌提取脚本，为受保护接口写入自动刷新脚本。
-
-    同时按契约声明的请求体媒体类型为接口补充显式 Content-Type 请求头。
+def _diff_request_body(
+    item: dict[str, Any], content_type: str
+) -> dict[str, Any] | None:
+    """计算请求体差异，仅同步 Body 类型与 mediaType。
 
     参数：
-        config: Apifox 访问配置。
-        content_types: ``(method, path) -> 请求体媒体类型`` 映射。
+        item: 远端接口定义对象。
+        content_type: 契约声明的请求体媒体类型。
     返回：
-        成功更新的接口数量。
+        需要变更时返回新的请求体结构，无需变更时返回 ``None``。
     """
-    configured = 0
-    for item in _list_http_apis(config):
-        method = str(item.get("method", "")).lower()
-        path = str(item.get("path", ""))
-        script: str | None = None
-        if (method == "post" and path == "/api/sessions") or (
-            method == "patch" and path == "/api/sessions/current"
-        ):
-            script = SESSION_EXTRACT_SCRIPT
-        else:
-            parameters = item.get("parameters")
-            headers = parameters.get("header") if isinstance(parameters, dict) else None
-            if isinstance(headers, list) and any(
-                isinstance(header, dict) and header.get("name") == "Authorization"
-                for header in headers
-            ):
-                script = TOKEN_REFRESH_SCRIPT
-        content_type = (content_types or {}).get((method.upper(), path), "")
-        updated_item, header_changed = _with_content_type_header(item, content_type)
-        if script is None and not header_changed:
+    if not content_type or content_type == "application/json":
+        return None
+    request_body = item.get("requestBody")
+    if not isinstance(request_body, dict):
+        return None
+    if request_body.get("type") == "raw" and request_body.get("mediaType") == content_type:
+        return None
+    updated = copy.deepcopy(request_body)
+    updated["type"] = "raw"
+    updated["mediaType"] = content_type
+    return updated
+
+
+def _diff_endpoint(
+    item: dict[str, Any],
+    operation: dict[str, Any],
+    content_type: str,
+    scripts: list[ScriptSpec],
+) -> dict[str, Any]:
+    """计算远端接口与本地契约的最小变更集合。
+
+    仅计算 ``name``、``requestBody.type``/``mediaType``、``parameters.header`` 中的
+    Content-Type 项以及目标前后置脚本差异；``description``、``responses``、其他请求头与
+    参数不进入变更集合。
+
+    参数：
+        item: 远端接口定义对象。
+        operation: 本地 OpenAPI 操作定义对象。
+        content_type: 请求体媒体类型。
+        scripts: 期望的脚本处理器项列表。
+    返回：
+        字段名到新值的变更字典，无变更时为空字典。
+    """
+    changes: dict[str, Any] = {}
+    summary = operation.get("summary")
+    desired_name = "" if summary is None else str(summary)
+    if str(item.get("name") or "") != desired_name:
+        changes["name"] = desired_name
+    request_body = _diff_request_body(item, content_type)
+    if request_body is not None:
+        changes["requestBody"] = request_body
+    parameters = _diff_content_type_header(item, content_type)
+    if parameters is not None:
+        changes["parameters"] = parameters
+    for field in ("preProcessors", "postProcessors"):
+        desired_items = [
+            script.processor for script in scripts if script.field == field
+        ]
+        processors = _diff_processors(item.get(field), desired_items, field)
+        if processors is not None:
+            changes[field] = processors
+    return changes
+
+
+def _minimal_endpoint_payload(
+    item: dict[str, Any], changes: dict[str, Any]
+) -> dict[str, Any]:
+    """基于远端接口深拷贝构造更新请求体，仅覆写发生变更的字段。
+
+    参数：
+        item: 远端接口定义对象。
+        changes: ``_diff_endpoint`` 计算出的变更字典。
+    返回：
+        更新接口定义的请求体，与远端差异仅限变更字段。
+    """
+    payload = copy.deepcopy(item)
+    for key, value in changes.items():
+        payload[key] = copy.deepcopy(value)
+    return payload
+
+
+def _create_endpoint_payload(
+    document: dict[str, Any],
+    operation: dict[str, Any],
+    method: str,
+    path: str,
+    content_type: str,
+    scripts: list[ScriptSpec],
+    folder_id: int,
+) -> dict[str, Any]:
+    """按本地单个操作构造新建接口的请求体。
+
+    参数：
+        document: 本地 OpenAPI 文档。
+        operation: 本地操作定义对象。
+        method: 大写 HTTP 方法。
+        path: 接口路径。
+        content_type: 请求体媒体类型。
+        scripts: 期望的脚本处理器项列表。
+        folder_id: Apifox 目录 id。
+    返回：
+        新建接口的请求体。
+    """
+    summary = operation.get("summary")
+    payload: dict[str, Any] = {
+        "name": "" if summary is None else str(summary),
+        "method": method,
+        "path": path,
+        "folderId": folder_id,
+        "description": str(operation.get("description") or ""),
+        "tags": operation.get("tags") or [],
+        "parameters": _parameters_payload(document, operation, content_type),
+    }
+    request_body = _request_body_payload(document, operation, content_type)
+    if request_body is not None:
+        payload["requestBody"] = request_body
+    pre_processors = [
+        script.processor for script in scripts if script.field == "preProcessors"
+    ]
+    post_processors = [
+        script.processor for script in scripts if script.field == "postProcessors"
+    ]
+    if pre_processors:
+        payload["preProcessors"] = pre_processors
+    if post_processors:
+        payload["postProcessors"] = post_processors
+    return payload
+
+
+def _extract_operations(
+    document: dict[str, Any],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """从本地 OpenAPI 文档提取 ``(大写方法, 路径) -> 操作定义`` 映射。"""
+    operations: dict[tuple[str, str], dict[str, Any]] = {}
+    paths = document.get("paths")
+    if not isinstance(paths, dict):
+        return operations
+    for path, item in paths.items():
+        if not isinstance(item, dict):
             continue
-        if item.get("id") is None:
-            continue
-        _request(
-            config,
-            "PUT",
-            f"/api/v1/projects/{config.project_id}/http-apis/{item['id']}",
-            _endpoint_payload(updated_item, script),
-        )
-        configured += 1
-    return configured
+        for method, operation in item.items():
+            if str(method).lower() not in HTTP_METHODS or not isinstance(operation, dict):
+                continue
+            operations[(str(method).upper(), str(path))] = operation
+    return operations
 
 
 def sync_openapi(
@@ -582,7 +1146,7 @@ def sync_openapi(
     base_url: str | None = None,
     secret_file: str | None = None,
 ) -> dict[str, Any]:
-    """将 OpenAPI 契约整体导入 Apifox 项目。
+    """按本地 OpenAPI 契约与远端差异最小化同步 Apifox 项目。
 
     参数：
         repo_root: 仓库根目录。
@@ -592,7 +1156,7 @@ def sync_openapi(
         base_url: 覆盖默认 API 地址。
         secret_file: 覆盖默认密钥文件。
     返回：
-        导入结果数据，包含 counters 统计。
+        同步结果数据，包含 ``counters`` 统计。
     """
     config = load_config(
         repo_root,
@@ -604,26 +1168,78 @@ def sync_openapi(
     path = Path(spec_path) if spec_path else repo_root / DEFAULT_OPENAPI_FILE
     if not path.is_absolute():
         path = repo_root / path
-    if not path.is_file():
-        raise ApifoxError(f"OpenAPI 文件不存在: {path}")
-    result = _request(
-        config,
-        "POST",
-        f"/v1/projects/{config.project_id}/import-openapi?locale=zh-CN",
-        {
-            "input": path.read_text(encoding="utf-8"),
-            "options": {
-                "endpointOverwriteBehavior": "OVERWRITE_EXISTING",
-                "schemaOverwriteBehavior": "OVERWRITE_EXISTING",
-                "updateFolderOfChangedEndpoint": True,
-            },
-        },
-    )
-    data = result.get("data")
-    imported = data if isinstance(data, dict) else {}
-    content_types = _load_local_content_types(path)
-    imported["postScriptsConfigured"] = configure_endpoint_scripts(config, content_types)
-    return imported
+    document = _load_document(path)
+    operations = _extract_operations(document)
+    if not operations:
+        raise ApifoxError(f"OpenAPI 文件 paths 为空: {path}")
+
+    needs_by_endpoint: dict[tuple[str, str], tuple[str, list[ScriptNeed]]] = {}
+    script_usage: Counter[str] = Counter()
+    for key, operation in operations.items():
+        method, endpoint_path = key
+        content_type = _request_content_type(operation)
+        needs = _script_needs(method, endpoint_path, operation, content_type, document)
+        needs_by_endpoint[key] = (content_type, needs)
+        for need in needs:
+            if need.library_name:
+                script_usage[need.library_name] += 1
+
+    library_entries: dict[str, dict[str, Any]] = {}
+    script_library_updated = 0
+    for library_name, script in SCRIPT_LIBRARY_SCRIPTS.items():
+        if script_usage.get(library_name, 0) >= 2:
+            entry, changed = _upsert_script_library_script(config, library_name, script)
+            library_entries[library_name] = entry
+            if changed:
+                script_library_updated += 1
+
+    counters = {
+        "endpointCreated": 0,
+        "endpointUpdated": 0,
+        "endpointSkipped": 0,
+        "scriptLibraryUpdated": script_library_updated,
+    }
+    remote_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in _list_http_apis(config):
+        item_method = str(item.get("method") or "").upper()
+        item_path = str(item.get("path") or "")
+        if item_method and item_path:
+            remote_by_key[(item_method, item_path)] = item
+
+    for key, operation in operations.items():
+        method, endpoint_path = key
+        content_type, needs = needs_by_endpoint[key]
+        scripts = _build_script_specs(needs, library_entries)
+        remote = remote_by_key.get(key)
+        if remote is None:
+            folder_id = _resolve_folder(config, operation.get("x-apifox-folder"))
+            payload = _create_endpoint_payload(
+                document, operation, method, endpoint_path, content_type, scripts, folder_id
+            )
+            _request(
+                config,
+                "POST",
+                f"/api/v1/projects/{config.project_id}/http-apis",
+                payload,
+            )
+            counters["endpointCreated"] += 1
+            continue
+        if remote.get("id") is None:
+            counters["endpointSkipped"] += 1
+            continue
+        changes = _diff_endpoint(remote, operation, content_type, scripts)
+        if not changes:
+            counters["endpointSkipped"] += 1
+            continue
+        payload = _minimal_endpoint_payload(remote, changes)
+        _request(
+            config,
+            "PUT",
+            f"/api/v1/projects/{config.project_id}/http-apis/{remote['id']}",
+            payload,
+        )
+        counters["endpointUpdated"] += 1
+    return {"counters": counters}
 
 
 @dataclass(frozen=True)
@@ -849,6 +1465,7 @@ def check_sync(
         path = repo_root / path
     local = _load_local_endpoints(path)
     remote = _extract_endpoints(export_openapi(config))
+
     def sort_key(item: tuple[str, str]) -> tuple[str, str]:
         return (item[1], item[0])
 

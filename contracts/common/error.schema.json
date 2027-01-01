@@ -11,7 +11,7 @@
       "enum": [
         "INVALID_ARGUMENT",
         "UNAUTHENTICATED",
-        "PERMISSION_DENIED",
+        "LOGIN_EXPIRED",
         "NOT_FOUND",
         "CONFLICT",
         "RATE_LIMITED",

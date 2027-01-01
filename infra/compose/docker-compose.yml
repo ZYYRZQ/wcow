@@ -106,6 +106,8 @@ services:
       TZ: Asia/Shanghai
     env_file:
       - ../secrets/jwt.env
+      - path: ../secrets/mail.env
+        required: false
     labels:
       wcow.service: platform-app
     ports:

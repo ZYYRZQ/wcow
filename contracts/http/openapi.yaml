@@ -1,7 +1,7 @@
 openapi: 3.1.2
 info:
   title: Wcow Platform API
-  version: 2.0.0
+  version: 3.0.0
   description: REST API contract for the wcow platform.
 servers:
   - url: http://localhost:8080
@@ -94,8 +94,6 @@ paths:
                 $ref: '#/components/schemas/Session'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
         '422':
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
@@ -124,6 +122,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
         '501':
           $ref: '#/components/responses/NotImplemented'
     delete:
@@ -138,6 +138,125 @@ paths:
           description: Session deleted
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /api/email-codes/registrations:
+    post:
+      operationId: createRegistrationEmailCode
+      tags: [users]
+      x-apifox-folder: platform-java/user
+      summary: Send a registration email verification code
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/EmailCodeCreate'
+      responses:
+        '204':
+          description: Email verification code sent
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /api/email-codes/password-resets:
+    post:
+      operationId: createPasswordResetEmailCode
+      tags: [users]
+      x-apifox-folder: platform-java/user
+      summary: Send a password reset email verification code
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/EmailCodeCreate'
+      responses:
+        '204':
+          description: Email verification code sent
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /api/password-resets:
+    post:
+      operationId: createPasswordReset
+      tags: [sessions]
+      x-apifox-folder: platform-java/auth
+      summary: Reset password with email verification code
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetCreate'
+      responses:
+        '204':
+          description: Password reset
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /api/users/current/password:
+    put:
+      operationId: changeCurrentUserPassword
+      tags: [users]
+      x-apifox-folder: platform-java/auth
+      summary: Change current user password
+      parameters:
+        - $ref: '#/components/parameters/Authorization'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChange'
+      responses:
+        '204':
+          description: Password changed
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/teams:
@@ -162,6 +281,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
         '501':
           $ref: '#/components/responses/NotImplemented'
     post:
@@ -175,7 +296,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/json:
+          application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/TeamCreate'
       responses:
@@ -188,6 +309,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -219,7 +342,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -246,7 +369,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -265,7 +388,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -283,7 +406,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/json:
+          application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/InvitationCreate'
       responses:
@@ -292,22 +415,22 @@ paths:
           headers:
             Location:
               $ref: '#/components/headers/Location'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Invitation'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/IdempotencyConflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
   /api/team-memberships:
     post:
       operationId: createTeamMembership
@@ -320,7 +443,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/json:
+          application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/TeamMembershipCreate'
       responses:
@@ -333,6 +456,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -357,7 +482,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -384,6 +509,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
         '501':
           $ref: '#/components/responses/NotImplemented'
     post:
@@ -410,6 +537,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -441,7 +572,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -468,7 +599,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -487,7 +618,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -522,6 +653,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
         '501':
           $ref: '#/components/responses/NotImplemented'
     post:
@@ -548,6 +681,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -581,7 +716,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -600,7 +735,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -632,7 +767,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -674,7 +809,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '404':
           $ref: '#/components/responses/NotFound'
         '501':
@@ -710,7 +845,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/metrics/tasks:
@@ -731,7 +866,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/LoginExpired'
         '501':
           $ref: '#/components/responses/NotImplemented'
   /api/mcp/{service}:
@@ -895,13 +1030,13 @@ components:
           schema:
             $ref: '../common/error-message.schema.json'
     Unauthenticated:
-      description: Unauthenticated
+      description: 未登录：未携带 accessToken 或 accessToken 解析失败
       content:
         application/json:
           schema:
             $ref: '../common/error-message.schema.json'
-    Forbidden:
-      description: Permission denied
+    LoginExpired:
+      description: 登录过期：accessToken 解析成功但 JWT 已过期或会话版本失效
       content:
         application/json:
           schema:
@@ -920,6 +1055,12 @@ components:
             $ref: '../common/error-message.schema.json'
     IdempotencyConflict:
       description: Idempotency key reused with a different request body
+      content:
+        application/json:
+          schema:
+            $ref: '../common/error-message.schema.json'
+    RateLimited:
+      description: Too many requests
       content:
         application/json:
           schema:
@@ -988,7 +1129,7 @@ components:
           type: string
     UserCreate:
       type: object
-      required: [email, password, displayName]
+      required: [email, password, displayName, code]
       properties:
         email:
           type: string
@@ -996,9 +1137,51 @@ components:
         password:
           type: string
           minLength: 8
+          maxLength: 72
         displayName:
           type: string
           maxLength: 20
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    EmailCodeCreate:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+    PasswordResetCreate:
+      type: object
+      required: [email, code, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+    PasswordChange:
+      type: object
+      required: [email, code, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
     Session:
       type: object
       properties:
@@ -1052,20 +1235,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Team'
-    Invitation:
-      type: object
-      properties:
-        code:
-          type: string
-        expiresAt:
-          type: string
-          format: date-time
     InvitationCreate:
       type: object
+      required: [email]
       properties:
-        expiresInSeconds:
-          type: integer
-          minimum: 60
+        email:
+          type: string
+          format: email
+          maxLength: 254
     TeamMembershipCreate:
       type: object
       required: [code]

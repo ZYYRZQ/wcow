@@ -9,8 +9,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 /**
  * {@link UserController} 的单元测试。
  *
- * <p>验证注册请求体注解校验边界，displayName 超过 20 字符与密码不足 8 位均返回 400 与仅含 message 的错误响应，注册成功返回 201 与 Location
- * 响应头且无响应体。
+ * <p>验证注册请求体注解校验边界，displayName 超过 20 字符、密码不足 8 位、缺少验证码与验证码含字母均返回 400 与仅含 message 的错误响应，注册成功返回 201 与
+ * Location 响应头且无响应体。
  */
 class UserControllerTest {
 
@@ -37,7 +37,7 @@ class UserControllerTest {
         .bodyValue(
             "{\"email\":\"a@b.com\",\"password\":\"password1\",\"displayName\":\""
                 + "a".repeat(21)
-                + "\"}")
+                + "\",\"code\":\"123456\"}")
         .exchange()
         .expectStatus()
         .isBadRequest()
@@ -57,7 +57,45 @@ class UserControllerTest {
         .post()
         .uri("/users")
         .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue("{\"email\":\"not-email\",\"password\":\"short\",\"displayName\":\"alice\"}")
+        .bodyValue(
+            "{\"email\":\"not-email\",\"password\":\"short\",\"displayName\":\"alice\",\"code\":\"123456\"}")
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.message")
+        .isEqualTo("参数非法");
+    Mockito.verifyNoInteractions(service);
+  }
+
+  /** T7：缺少 code 字段返回 400 INVALID_ARGUMENT。 */
+  @Test
+  void missingCodeReturnsBadRequest() {
+    UserService service = Mockito.mock(UserService.class);
+    client(service)
+        .post()
+        .uri("/users")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{\"email\":\"a@b.com\",\"password\":\"password1\",\"displayName\":\"alice\"}")
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.message")
+        .isEqualTo("参数非法");
+    Mockito.verifyNoInteractions(service);
+  }
+
+  /** T8：code 含字母返回 400 验证码格式非法。 */
+  @Test
+  void invalidCodeReturnsBadRequest() {
+    UserService service = Mockito.mock(UserService.class);
+    client(service)
+        .post()
+        .uri("/users")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(
+            "{\"email\":\"a@b.com\",\"password\":\"password1\",\"displayName\":\"alice\",\"code\":\"12ab56\"}")
         .exchange()
         .expectStatus()
         .isBadRequest()
@@ -71,7 +109,7 @@ class UserControllerTest {
   @Test
   void createReturnsCreatedWithLocation() {
     UserService service = Mockito.mock(UserService.class);
-    Mockito.when(service.create(Mockito.any(UserCreateDto.class)))
+    Mockito.when(service.create(Mockito.any(UserCreateDto.class), Mockito.anyString()))
         .thenReturn(
             new com.wcow.platform.feature.user.dto.UserDto(
                 "8", "a@b.com", "alice", "2026-12-31T00:00:00Z"));
@@ -79,7 +117,8 @@ class UserControllerTest {
         .post()
         .uri("/users")
         .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue("{\"email\":\"a@b.com\",\"password\":\"password1\",\"displayName\":\"alice\"}")
+        .bodyValue(
+            "{\"email\":\"a@b.com\",\"password\":\"password1\",\"displayName\":\"alice\",\"code\":\"123456\"}")
         .exchange()
         .expectStatus()
         .isCreated()

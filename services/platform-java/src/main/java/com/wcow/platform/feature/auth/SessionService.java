@@ -106,6 +106,17 @@ public class SessionService {
   }
 
   /**
+   * 使指定用户的全部已签发令牌立即失效。
+   *
+   * @param userId 用户 id
+   * @return 完成后信号
+   */
+  public Mono<Void> invalidateUser(long userId) {
+    return RespUtil.run(
+        () -> redisUtil.set(sessionKey(userId), Long.toString(nextVersion()), refreshTtl()));
+  }
+
+  /**
    * 同步签发令牌并写入会话版本号。
    *
    * @param userId 用户 id
@@ -125,7 +136,7 @@ public class SessionService {
    */
   private long authBlocking(String token) {
     JwtUtil.Payload payload = jwtUtil.decode(token, jwtProperties.getAccess().getSecret());
-    long userId = Long.parseLong(payload.sub());
+    long userId = parseSubject(payload.sub());
     String current = redisUtil.get(sessionKey(userId));
     if (!StringUtils.hasText(current) || Long.parseLong(current) != payload.ver()) {
       throw expired();
@@ -141,7 +152,7 @@ public class SessionService {
    */
   private TokenPairDto refreshBlocking(String refreshToken) {
     JwtUtil.Payload payload = jwtUtil.decode(refreshToken, jwtProperties.getRefresh().getSecret());
-    long userId = Long.parseLong(payload.sub());
+    long userId = parseSubject(payload.sub());
     String currentRaw = redisUtil.get(sessionKey(userId));
     if (!StringUtils.hasText(currentRaw)) {
       throw expired();
@@ -179,7 +190,7 @@ public class SessionService {
     if (payload == null) {
       throw expired();
     }
-    long userId = Long.parseLong(payload.sub());
+    long userId = parseSubject(payload.sub());
     // 推进版本号并续 7 天 TTL，旧 access 与 refresh 令牌立即失效
     redisUtil.set(sessionKey(userId), Long.toString(nextVersion()), refreshTtl());
   }
@@ -265,11 +276,25 @@ public class SessionService {
   }
 
   /**
+   * 解析令牌主体中的用户 id，非十进制数字按未登录处理。
+   *
+   * @param subject 令牌 sub 声明
+   * @return 用户 id
+   */
+  private static long parseSubject(String subject) {
+    try {
+      return Long.parseLong(subject);
+    } catch (NumberFormatException exception) {
+      throw new PlatformException(ErrorCode.UNAUTHENTICATED, "未登录");
+    }
+  }
+
+  /**
    * 构造登录过期异常。
    *
-   * @return 401「登录过期」平台异常
+   * @return 403「登录过期」平台异常
    */
   private static PlatformException expired() {
-    return new PlatformException(ErrorCode.UNAUTHENTICATED, "登录过期");
+    return new PlatformException(ErrorCode.LOGIN_EXPIRED, "登录过期");
   }
 }

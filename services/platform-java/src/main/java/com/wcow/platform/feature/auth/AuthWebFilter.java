@@ -28,9 +28,12 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 请求鉴权过滤器。
  *
- * <p>位于 {@code TraceContextWebFilter} 之后，保证 401 错误响应可以读取已写入的 traceId； 白名单请求直接放行，携带 Authorization
+ * <p>位于 {@code TraceContextWebFilter} 之后，保证错误响应可以读取已写入的 traceId； 白名单请求直接放行，携带 Authorization
  * 时尝试仅校验签名解析身份，失败只记 DEBUG 日志不阻断。 受保护请求校验 Authorization 中的 access 令牌与会话版本号，通过后把用户 id 写入 {@link
  * SubjectContext}。
+ *
+ * <p>状态码语义固定：缺少令牌或令牌解析失败返回 401「未登录」； 令牌解析成功但 JWT 过期或会话版本失效返回 403「登录过期」； 其他异常与 Redis 异常统一返回
+ * 500「服务内部错误」。
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -114,11 +117,13 @@ public class AuthWebFilter implements WebFilter {
   private Mono<Long> handleAuthError(ServerWebExchange exchange, Throwable error) {
     if (error instanceof PlatformException platformException) {
       ErrorCode code = platformException.getCode();
-      // 5xx 属于服务端故障，记录 ERROR 日志；4xx 由访问日志按 WARN 记录
-      if (code.getHttpStatus() >= 500) {
-        TraceContextLog.error(log, resolveTrace(exchange), "鉴权服务异常", platformException);
+      // 仅透传会话校验的 401 未登录与 403 登录过期，其余平台异常统一按 500 处理
+      if (code == ErrorCode.UNAUTHENTICATED || code == ErrorCode.LOGIN_EXPIRED) {
+        return writeError(exchange, code, platformException.getMessage(), platformException)
+            .then(Mono.empty());
       }
-      return writeError(exchange, code, platformException.getMessage(), platformException)
+      TraceContextLog.error(log, resolveTrace(exchange), "鉴权服务异常", platformException);
+      return writeError(exchange, ErrorCode.INTERNAL, "服务内部错误", platformException)
           .then(Mono.empty());
     }
     TraceContextLog.error(log, resolveTrace(exchange), "鉴权失败", error);

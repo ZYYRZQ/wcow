@@ -3,11 +3,7 @@ package com.wcow.platform.feature.team;
 import com.wcow.platform.common.context.SubjectContext;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
-import com.wcow.platform.feature.team.dto.InvitationCreateDto;
-import com.wcow.platform.feature.team.dto.InvitationDto;
-import com.wcow.platform.feature.team.dto.TeamCreateDto;
 import com.wcow.platform.feature.team.dto.TeamDto;
-import com.wcow.platform.feature.team.dto.TeamMembershipCreateDto;
 import com.wcow.platform.feature.team.dto.TeamMembershipDto;
 import com.wcow.platform.feature.team.dto.TeamUpdateDto;
 import com.wcow.platform.web.PlatformExceptionHandler;
@@ -63,6 +59,18 @@ class TeamControllerTest {
         .build();
   }
 
+  /**
+   * 构建不注入登录用户上下文的测试客户端。
+   *
+   * @return WebTestClient 实例
+   */
+  private WebTestClient webClientWithoutSubject() {
+    return WebTestClient.bindToController(teamController)
+        .controllerAdvice(new PlatformExceptionHandler())
+        .webFilter(new TraceContextWebFilter())
+        .build();
+  }
+
   /** T10：无条件 GET 团队详情返回 200 与弱 ETag 响应头。 */
   @Test
   void getTeamReturnsWeakEtag() {
@@ -112,13 +120,13 @@ class TeamControllerTest {
   /** T10：创建团队返回 201、Location 响应头与空响应体。 */
   @Test
   void createTeamReturnsCreatedWithoutBody() {
-    Mockito.when(teamService.create(Mockito.eq(1L), Mockito.any(TeamCreateDto.class)))
+    Mockito.when(teamService.create(Mockito.eq(1L), Mockito.eq("team")))
         .thenReturn(new TeamDto("10", "team", "2026-12-31T00:00:00Z"));
     webClient()
         .post()
         .uri("/teams")
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue("{\"name\":\"team\"}")
+        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+        .bodyValue("name=team")
         .exchange()
         .expectStatus()
         .isCreated()
@@ -147,40 +155,84 @@ class TeamControllerTest {
         .isEmpty();
   }
 
-  /** T12：生成邀请码返回 201、Location 响应头与 code、expiresAt 响应体。 */
+  /** T2：创建邀请返回 201、Location 指向团队且无响应体。 */
   @Test
-  void createInvitationReturnsCreatedWithBody() {
-    Mockito.when(
-            inviteService.create(
-                Mockito.eq(1L), Mockito.eq(10L), Mockito.any(InvitationCreateDto.class)))
-        .thenReturn(new InvitationDto("ABCDEFGH", "2027-01-02T00:00:00Z"));
+  void createInvitationReturnsCreatedWithoutBody() {
     webClient()
         .post()
         .uri("/teams/10/invitations")
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue("{}")
+        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+        .bodyValue("email=b@b.com")
         .exchange()
         .expectStatus()
         .isCreated()
         .expectHeader()
-        .valueEquals("Location", "/api/teams/10/invitations/ABCDEFGH")
+        .valueEquals("Location", "/api/teams/10")
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("ABCDEFGH")
-        .jsonPath("$.expiresAt")
-        .isEqualTo("2027-01-02T00:00:00Z");
+        .isEmpty();
+    Mockito.verify(inviteService).create(1L, 10L, "b@b.com");
+  }
+
+  /** T13：创建邀请缺少 email 返回 400 INVALID_ARGUMENT。 */
+  @Test
+  void createInvitationWithoutEmailReturnsBadRequest() {
+    webClient()
+        .post()
+        .uri("/teams/10/invitations")
+        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+        .bodyValue("other=1")
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.message")
+        .isEqualTo("参数非法");
+    Mockito.verifyNoInteractions(inviteService);
+  }
+
+  /** T14：非创建者邀请返回 404 团队不存在。 */
+  @Test
+  void nonCreatorInvitationReturnsNotFound() {
+    Mockito.doThrow(new PlatformException(ErrorCode.NOT_FOUND, "团队不存在"))
+        .when(inviteService)
+        .create(1L, 10L, "b@b.com");
+    webClient()
+        .post()
+        .uri("/teams/10/invitations")
+        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+        .bodyValue("email=b@b.com")
+        .exchange()
+        .expectStatus()
+        .isNotFound()
+        .expectBody()
+        .jsonPath("$.message")
+        .isEqualTo("团队不存在");
+  }
+
+  /** T12：SubjectContext 缺失时团队接口返回 500 服务内部错误。 */
+  @Test
+  void missingSubjectReturnsInternal() {
+    webClientWithoutSubject()
+        .get()
+        .uri("/teams")
+        .exchange()
+        .expectStatus()
+        .isEqualTo(500)
+        .expectBody()
+        .jsonPath("$.message")
+        .isEqualTo("服务内部错误");
   }
 
   /** T13：加入团队返回 201、Location 响应头与空响应体。 */
   @Test
   void joinTeamReturnsCreatedWithoutBody() {
-    Mockito.when(inviteService.join(Mockito.eq(1L), Mockito.any(TeamMembershipCreateDto.class)))
+    Mockito.when(inviteService.join(Mockito.eq(1L), Mockito.eq("ABCDEFGH")))
         .thenReturn(new TeamMembershipDto("10", "1"));
     webClient()
         .post()
         .uri("/team-memberships")
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue("{\"code\":\"ABCDEFGH\"}")
+        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+        .bodyValue("code=ABCDEFGH")
         .exchange()
         .expectStatus()
         .isCreated()

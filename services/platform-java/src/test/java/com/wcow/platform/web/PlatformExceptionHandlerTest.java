@@ -147,6 +147,22 @@ class PlatformExceptionHandlerTest {
     Assertions.assertEquals("服务内部错误", unavailable.getBody().message());
   }
 
+  /** T16：ResponseStatusException 401 返回未登录，403 返回登录过期。 */
+  @Test
+  void responseStatusExceptionMapsAuthStatuses() {
+    ResponseEntity<ErrorMessageDto> unauthorized =
+        handler.handleResponseStatus(new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+    Assertions.assertEquals(401, unauthorized.getStatusCode().value());
+    Assertions.assertNotNull(unauthorized.getBody());
+    Assertions.assertEquals("未登录", unauthorized.getBody().message());
+
+    ResponseEntity<ErrorMessageDto> forbidden =
+        handler.handleResponseStatus(new ResponseStatusException(HttpStatus.FORBIDDEN));
+    Assertions.assertEquals(403, forbidden.getStatusCode().value());
+    Assertions.assertNotNull(forbidden.getBody());
+    Assertions.assertEquals("登录过期", forbidden.getBody().message());
+  }
+
   /** T18：405 状态异常返回请求方法不允许消息并保留 Allow 响应头。 */
   @Test
   void methodNotAllowedKeepsAllowHeader() {

@@ -96,7 +96,7 @@ class JwtUtilTest {
     assertNotLoggedIn(() -> jwtUtil.decode(forged, ACCESS_SECRET));
   }
 
-  /** U3：过期 access 令牌解码返回登录过期。 */
+  /** T2/U3：过期 access 令牌解码返回 403 登录过期。 */
   @Test
   void expiredTokenReturnsLoginExpired() {
     JwtUtil jwtUtil = createUtil(ACCESS_SECRET, REFRESH_SECRET);
@@ -105,8 +105,26 @@ class JwtUtilTest {
     PlatformException exception =
         Assertions.assertThrows(
             PlatformException.class, () -> jwtUtil.decode(token, ACCESS_SECRET));
-    Assertions.assertEquals(ErrorCode.UNAUTHENTICATED, exception.getCode());
+    Assertions.assertEquals(ErrorCode.LOGIN_EXPIRED, exception.getCode());
     Assertions.assertEquals("登录过期", exception.getMessage());
+  }
+
+  /** T1：非三段、非法 base64url、非法 JSON 与非法段结构均返回 401 未登录。 */
+  @Test
+  void malformedTokensAreRejectedAsNotLoggedIn() {
+    JwtUtil jwtUtil = createUtil(ACCESS_SECRET, REFRESH_SECRET);
+    String invalidJsonPayload =
+        Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString("not-json".getBytes(StandardCharsets.UTF_8));
+    String validHeader =
+        Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
+    assertNotLoggedIn(() -> jwtUtil.decode("only.two", ACCESS_SECRET));
+    assertNotLoggedIn(() -> jwtUtil.decode("!!!.!!!.!!!", ACCESS_SECRET));
+    assertNotLoggedIn(
+        () -> jwtUtil.decode(validHeader + "." + invalidJsonPayload + ".AAAA", ACCESS_SECRET));
   }
 
   /** U4：忽略过期解码可读取过期令牌声明。 */

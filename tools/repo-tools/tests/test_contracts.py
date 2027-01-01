@@ -138,7 +138,7 @@ def test_ct10_openapi_structure_and_restful() -> None:
             assert isinstance(folder, str) and _APIFOX_FOLDER_PATTERN.match(folder), (
                 f"{method} {path}: {folder}"
             )
-    assert operations == 28
+    assert operations == 32
     assert check_openapi_restful(document) == []
 
 
@@ -395,6 +395,72 @@ def test_ct23_openapi_error_media_type_rules() -> None:
         },
     }
     assert check_openapi_restful(mutated) == []
+
+
+def test_t19_openapi_auth_components_and_responses_rules() -> None:
+    document = _load_openapi()
+    assert check_openapi_restful(document) == []
+
+    mutated = copy.deepcopy(document)
+    mutated["components"]["responses"]["Unauthenticated"]["description"] = "未认证"
+    errors = check_openapi_restful(mutated)
+    assert any("Unauthenticated" in error and "description" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    mutated["components"]["responses"]["LoginExpired"]["description"] = "无权限"
+    errors = check_openapi_restful(mutated)
+    assert any("LoginExpired" in error and "description" in error for error in errors)
+
+    mutated = copy.deepcopy(document)
+    del mutated["paths"]["/api/teams"]["get"]["responses"]["403"]
+    errors = check_openapi_restful(mutated)
+    assert any(
+        "/api/teams get" in error and "401 and 403" in error for error in errors
+    )
+
+    mutated = copy.deepcopy(document)
+    del mutated["paths"]["/api/teams"]["get"]["responses"]["401"]
+    errors = check_openapi_restful(mutated)
+    assert any(
+        "/api/teams get" in error and "401 and 403" in error for error in errors
+    )
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/teams"]["get"]["responses"]["403"] = {
+        "$ref": "#/components/responses/Unauthenticated"
+    }
+    errors = check_openapi_restful(mutated)
+    assert any(
+        "/api/teams get 403" in error and "LoginExpired" in error for error in errors
+    )
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/sessions"]["post"]["responses"]["401"] = {
+        "$ref": "#/components/responses/Unauthenticated"
+    }
+    errors = check_openapi_restful(mutated)
+    assert any(
+        "/api/sessions post" in error and "without Authorization" in error
+        for error in errors
+    )
+
+    mutated = copy.deepcopy(document)
+    mutated["paths"]["/api/sessions"]["post"]["responses"]["403"] = {
+        "$ref": "#/components/responses/LoginExpired"
+    }
+    errors = check_openapi_restful(mutated)
+    assert any(
+        "/api/sessions post" in error and "without Authorization" in error
+        for error in errors
+    )
+
+    mutated = copy.deepcopy(document)
+    del mutated["paths"]["/api/sessions/current"]["patch"]["responses"]["403"]
+    errors = check_openapi_restful(mutated)
+    assert any(
+        "/api/sessions/current patch" in error and "refresh operation" in error
+        for error in errors
+    )
 
 
 def test_ct19_protected_operation_requires_authorization_parameter() -> None:

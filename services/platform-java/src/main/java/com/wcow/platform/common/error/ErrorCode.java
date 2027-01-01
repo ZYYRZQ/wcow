@@ -8,10 +8,10 @@ package com.wcow.platform.common.error;
 public enum ErrorCode {
   /** 请求参数非法，对应 HTTP 400，不可重试。 */
   INVALID_ARGUMENT(400, false),
-  /** 未认证，对应 HTTP 401，不可重试。 */
+  /** 未登录，对应 HTTP 401，仅用于未携带 accessToken 或 accessToken 解析失败，不可重试。 */
   UNAUTHENTICATED(401, false),
-  /** 无权限访问，对应 HTTP 403，不可重试。 */
-  PERMISSION_DENIED(403, false),
+  /** 登录过期，对应 HTTP 403，仅用于 accessToken 解析成功但 JWT 过期或会话版本失效，不可重试。 */
+  LOGIN_EXPIRED(403, false),
   /** 资源不存在，对应 HTTP 404，不可重试。 */
   NOT_FOUND(404, false),
   /** 资源状态冲突，对应 HTTP 409，不可重试。 */

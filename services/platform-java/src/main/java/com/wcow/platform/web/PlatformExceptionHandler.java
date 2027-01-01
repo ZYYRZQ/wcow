@@ -107,7 +107,7 @@ public class PlatformExceptionHandler {
     return switch (status) {
       case 400 -> ErrorCode.INVALID_ARGUMENT;
       case 401 -> ErrorCode.UNAUTHENTICATED;
-      case 403 -> ErrorCode.PERMISSION_DENIED;
+      case 403 -> ErrorCode.LOGIN_EXPIRED;
       case 404 -> ErrorCode.NOT_FOUND;
       case 405 -> ErrorCode.METHOD_NOT_ALLOWED;
       case 409 -> ErrorCode.CONFLICT;
@@ -127,8 +127,8 @@ public class PlatformExceptionHandler {
   private static String defaultDetail(ErrorCode code) {
     return switch (code) {
       case INVALID_ARGUMENT -> "参数非法";
-      case UNAUTHENTICATED -> "未认证";
-      case PERMISSION_DENIED -> "无权限";
+      case UNAUTHENTICATED -> "未登录";
+      case LOGIN_EXPIRED -> "登录过期";
       case NOT_FOUND -> "资源不存在";
       case METHOD_NOT_ALLOWED -> "请求方法不允许";
       case CONFLICT -> "资源冲突";

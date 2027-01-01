@@ -1,11 +1,14 @@
 package com.wcow.platform.common.util;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ListOperations;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.SetOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -27,6 +30,9 @@ class RedisUtilTest {
   /** Redis 集合操作 mock。 */
   private SetOperations<String, String> setOperations;
 
+  /** Redis 列表操作 mock。 */
+  private ListOperations<String, String> listOperations;
+
   /** 被测 Redis 工具。 */
   private RedisUtil redisUtil;
 
@@ -37,8 +43,10 @@ class RedisUtilTest {
     redisTemplate = Mockito.mock(StringRedisTemplate.class);
     valueOperations = Mockito.mock(ValueOperations.class);
     setOperations = Mockito.mock(SetOperations.class);
+    listOperations = Mockito.mock(ListOperations.class);
     Mockito.when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     Mockito.when(redisTemplate.opsForSet()).thenReturn(setOperations);
+    Mockito.when(redisTemplate.opsForList()).thenReturn(listOperations);
     redisUtil = new RedisUtil(redisTemplate);
   }
 
@@ -143,5 +151,30 @@ class RedisUtilTest {
   void expireDelegates() {
     Mockito.when(redisTemplate.expire("key", Duration.ofSeconds(600))).thenReturn(true);
     Assertions.assertTrue(redisUtil.expire("key", Duration.ofSeconds(600)));
+  }
+
+  /** 列表操作经模板转发，底层返回 null 时按默认值处理。 */
+  @Test
+  void listOperationsDelegateAndHandleNull() {
+    Mockito.when(listOperations.rightPush("list", "a")).thenReturn(1L);
+    Mockito.when(listOperations.rightPush("null-list", "a")).thenReturn(null);
+    Mockito.when(listOperations.range("list", 0, 99)).thenReturn(List.of("a", "b"));
+    Mockito.when(listOperations.range("missing", 0, 99)).thenReturn(null);
+
+    Assertions.assertEquals(1L, redisUtil.rPush("list", "a"));
+    Assertions.assertEquals(0L, redisUtil.rPush("null-list", "a"));
+    Assertions.assertEquals(List.of("a", "b"), redisUtil.lRange("list", 0, 99));
+    Assertions.assertTrue(redisUtil.lRange("missing", 0, 99).isEmpty());
+    Assertions.assertTrue(redisUtil.lTrim("list", 1, -1));
+    Mockito.verify(listOperations).trim("list", 1, -1);
+  }
+
+  /** getExpireSeconds 经模板转发，底层返回 null 时兜底 -2。 */
+  @Test
+  void getExpireSecondsDelegatesAndHandlesNull() {
+    Mockito.when(redisTemplate.getExpire("key", TimeUnit.SECONDS)).thenReturn(120L);
+    Mockito.when(redisTemplate.getExpire("missing", TimeUnit.SECONDS)).thenReturn(null);
+    Assertions.assertEquals(120L, redisUtil.getExpireSeconds("key"));
+    Assertions.assertEquals(-2L, redisUtil.getExpireSeconds("missing"));
   }
 }

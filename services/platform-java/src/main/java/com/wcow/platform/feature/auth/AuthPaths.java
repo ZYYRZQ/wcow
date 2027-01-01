@@ -16,7 +16,13 @@ public final class AuthPaths {
 
   /** 无需登录即可访问的「方法 + 路径」集合。 */
   private static final Set<String> PUBLIC_ENDPOINTS =
-      Set.of("POST /users", "POST /sessions", "PATCH /sessions/current");
+      Set.of(
+          "POST /users",
+          "POST /sessions",
+          "PATCH /sessions/current",
+          "POST /email-codes/registrations",
+          "POST /email-codes/password-resets",
+          "POST /password-resets");
 
   /** 私有构造，禁止实例化工具类。 */
   private AuthPaths() {}

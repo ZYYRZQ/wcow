@@ -217,7 +217,7 @@ docker compose --env-file infra/compose/.env-dev -f infra/compose/docker-compose
 
 ## 6. 邀请与密钥归属
 
-- 邀请记录只存 Redis 并设置 TTL（默认 24 小时），加入团队成功后删除邀请记录，不建 `team_invites` 表，不发送邮件。
+- 邀请记录只存 Redis 并设置 TTL（固定 24 小时），邀请改为向被邀请人邮箱投递含 8 位邀请码的加入链接邮件，加入团队成功后删除邀请码与防重复记录，不建 `team_invites` 表。
 - 密钥归属只使用 `secrets.project_id`，一个密钥只属于一个项目，不建 `secret_scopes` 表；按项目查询直接按 `project_id` 与 `name` 读取。
 
 ## 7. 分区管理

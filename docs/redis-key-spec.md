@@ -39,8 +39,11 @@ command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wcow}", "--appendo
 | `wcow:idem:{key}` | STRING | 首次响应 JSON（`status`、`location`、`body`） | 24 小时 | platform-app（M2）幂等过滤器 | platform-app（M2）幂等过滤器 | S3 | `Idempotency-Key` 同键重复提交返回首次结果 |
 | `wcow:team:{teamId}` | STRING | 团队成员关系版本号整数，初始 1 | 无 | platform-app（M2）成员移除时 INCR | platform-app（M2）会话校验 | S3 | 成员关系失效控制 |
 | `wcow:team:members:{teamId}:{version}` | SET | 成员 userId 集合（含创建者） | 10 分钟 | platform-app（M2）缓存回填 | platform-app（M2）成员关系校验 | S3 | 成员集合缓存，版本号自增后旧 key 自然失效 |
-| `wcow:invite:{code}` | STRING | teamId | 24 小时 | platform-app（M2）邀请码生成（SET NX，code 为 8 位大写字母数字，去除 I/O/0/1） | platform-app（M2）加入校验，成功后 DEL | S3 | 邀请码 |
-| `wcow:audit:pending` | LIST | 审计事件 JSON（对齐 `audit_logs` 脱敏列约束） | 无 | platform-app（M4）审计埋点 | platform-app（M5）消费批量落库 | S5 | 审计事件缓冲，MQ 仅发通知 |
+| `wcow:invite:{code}` | STRING | JSON `{"teamId":..,"emailHash":..}` | 固定 24 小时 | `InviteService` 邀请码生成（SET NX，code 为 8 位大写字母数字，去除 I/O/0/1） | `InviteService` 加入校验，成功后 DEL | S3 | 邀请码，绑定团队与邮箱摘要 |
+| `wcow:team:invite:{teamId}:{emailHash}` | STRING | 过期毫秒时间戳 | 24 小时 | `InviteService` 邀请邮件投递前写入 | `InviteService` 重复邀请校验 / 加入成功 DEL、`TeamService` 删除团队清理 | S3 | 同一团队 24 小时内防重复邀请同一邮箱 |
+| `wcow:email:register:code:{emailHash}:{code}` | STRING | 发送时间毫秒时间戳 | 5 分钟 | `EmailCodeService` 注册发码 | `EmailCodeService` 校验成功 DEL | S3 | 注册邮箱验证码，一次性使用 |
+| `wcow:email:password-reset:code:{emailHash}:{code}` | STRING | 发送时间毫秒时间戳 | 5 分钟 | `EmailCodeService` 密码重置发码 | `EmailCodeService` 校验成功 DEL | S3 | 忘记/修改密码邮箱验证码，一次性使用 |
+| `wcow:audit:pending` | LIST | 审计事件 JSON（对齐 `audit_logs` 脱敏列约束） | 无 | `AuditLogService` 审计埋点 | `AuditPendingConsumer` 定时消费批量落库并裁剪 | S5 | 审计事件缓冲，MQ 仅发通知 |
 | `wcow:mcp:tools:{service}` | STRING | 工具名与入参 schema 摘要 JSON | 5 分钟 | orchestrator（M11）工具发现 | orchestrator（M11）调用前读取 | S9 | 工具发现缓存 |
 | `wcow:ws:sub:{taskId}` | SET | 订阅该 taskId 的 userId 集合 | 无（任务结束 DEL） | platform-app（M6）订阅管理 | platform-app（M6）事件分发 | S6 | WS 订阅关系 |
 | `wcow:ws:push` | Pub/Sub 频道 | 六类事件帧 | 不适用 | orchestrator（M9）事件发布 | platform-app（M6）订阅分发 | S6 | WS 下行推送通道 |

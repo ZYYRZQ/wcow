@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.wcow.platform.common.dto.PageDto;
 import com.wcow.platform.common.error.ErrorCode;
 import com.wcow.platform.common.error.PlatformException;
+import com.wcow.platform.common.serialization.JsonSerializer;
 import com.wcow.platform.common.util.RedisUtil;
 import com.wcow.platform.feature.project.api.IProjectService;
 import com.wcow.platform.feature.team.dto.TeamDto;
@@ -60,7 +61,9 @@ class TeamServiceTest {
     teamMemberMapper = Mockito.mock(TeamMemberMapper.class);
     projectService = Mockito.mock(IProjectService.class);
     redisUtil = Mockito.mock(RedisUtil.class);
-    teamService = new TeamService(teamMapper, teamMemberMapper, projectService, redisUtil);
+    JsonSerializer jsonSerializer = JsonSerializer.create(JsonSerializer.defaultMapper());
+    teamService =
+        new TeamService(teamMapper, teamMemberMapper, projectService, redisUtil, jsonSerializer);
   }
 
   /**
@@ -80,7 +83,7 @@ class TeamServiceTest {
     return entity;
   }
 
-  /** T1：成员（非创建者）更新团队名返回 403。 */
+  /** T1/T13：成员（非创建者）更新团队名返回 404 团队不存在。 */
   @Test
   void memberCannotUpdateTeamName() {
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
@@ -88,7 +91,8 @@ class TeamServiceTest {
         Assertions.assertThrows(
             PlatformException.class,
             () -> teamService.updateName(2L, 1L, new TeamUpdateDto("new-name")));
-    Assertions.assertEquals(ErrorCode.PERMISSION_DENIED, exception.getCode());
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
+    Assertions.assertEquals("团队不存在", exception.getMessage());
     Mockito.verify(teamMapper, Mockito.never()).updateById(Mockito.any(TeamEntity.class));
   }
 
@@ -133,16 +137,29 @@ class TeamServiceTest {
     Mockito.verify(teamMapper, Mockito.never()).selectById(1L);
   }
 
-  /** T4：成员被移除后访问团队返回 403。 */
+  /** T4/T13：成员被移除后访问团队返回 404 团队不存在。 */
   @Test
-  void removedMemberGetsForbiddenOnGetTeam() {
+  void removedMemberGetsNotFoundOnGetTeam() {
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
     Mockito.when(redisUtil.get("wcow:team:1")).thenReturn("2");
     Mockito.when(redisUtil.hasKey("wcow:team:members:1:2")).thenReturn(false);
     Mockito.when(teamMemberMapper.selectList(Mockito.any())).thenReturn(List.of());
     PlatformException exception =
         Assertions.assertThrows(PlatformException.class, () -> teamService.get(2L, 1L));
-    Assertions.assertEquals(ErrorCode.PERMISSION_DENIED, exception.getCode());
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
+    Assertions.assertEquals("团队不存在", exception.getMessage());
+  }
+
+  /** T13：非创建者移除成员返回 404 团队不存在。 */
+  @Test
+  void nonCreatorCannotRemoveMember() {
+    Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
+    PlatformException exception =
+        Assertions.assertThrows(
+            PlatformException.class, () -> teamService.removeMember(2L, 1L, 3L));
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, exception.getCode());
+    Assertions.assertEquals("团队不存在", exception.getMessage());
+    Mockito.verify(teamMemberMapper, Mockito.never()).delete(Mockito.any());
   }
 
   /** T5：移除创建者返回 404。 */
@@ -156,35 +173,39 @@ class TeamServiceTest {
     Mockito.verify(teamMemberMapper, Mockito.never()).delete(Mockito.any());
   }
 
-  /** T1：删除团队委托项目服务清理团队项目，并清理成员、团队与 Redis 缓存和邀请码。 */
+  /** T1/T12：删除团队清理项目、成员、团队缓存、邀请码与防重复邀请记录。 */
   @Test
   void deleteTeamCleansDatabaseAndRedis() {
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
     Mockito.when(redisUtil.scan("wcow:invite:*")).thenReturn(Set.of("wcow:invite:ABCDEFGH"));
-    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH")).thenReturn("1");
+    Mockito.when(redisUtil.get("wcow:invite:ABCDEFGH"))
+        .thenReturn("{\"teamId\":\"1\",\"emailHash\":\"abc\"}");
 
     teamService.delete(1L, 1L);
 
     Mockito.verify(redisUtil).delete("wcow:team:1");
     Mockito.verify(redisUtil).deleteByPattern("wcow:team:members:1:*");
+    Mockito.verify(redisUtil).deleteByPattern("wcow:team:invite:1:*");
     Mockito.verify(redisUtil).delete("wcow:invite:ABCDEFGH");
     Mockito.verify(projectService).deleteByTeamId(1L);
     Mockito.verify(teamMemberMapper).delete(Mockito.any());
     Mockito.verify(teamMapper).deleteById(1L);
   }
 
-  /** T2：删除团队时团队不存在返回 404，非创建者返回 403。 */
+  /** T2/T13：删除团队时团队不存在或非创建者均返回 404 团队不存在。 */
   @Test
   void deleteTeamRejectsMissingTeamAndNonCreator() {
     Mockito.when(teamMapper.selectById(9L)).thenReturn(null);
     PlatformException notFound =
         Assertions.assertThrows(PlatformException.class, () -> teamService.delete(1L, 9L));
     Assertions.assertEquals(ErrorCode.NOT_FOUND, notFound.getCode());
+    Assertions.assertEquals("团队不存在", notFound.getMessage());
 
     Mockito.when(teamMapper.selectById(1L)).thenReturn(team(1L, 1L));
-    PlatformException forbidden =
+    PlatformException nonCreator =
         Assertions.assertThrows(PlatformException.class, () -> teamService.delete(2L, 1L));
-    Assertions.assertEquals(ErrorCode.PERMISSION_DENIED, forbidden.getCode());
+    Assertions.assertEquals(ErrorCode.NOT_FOUND, nonCreator.getCode());
+    Assertions.assertEquals("团队不存在", nonCreator.getMessage());
     Mockito.verifyNoInteractions(projectService);
   }
 

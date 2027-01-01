@@ -18,6 +18,22 @@ spring:
       host: ${REDIS_HOST:redis}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:wcow}
+  mail:
+    # SMTP 配置全部由环境变量注入；未配置 host 时启动不失败，发信时返回 502
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:25}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+          auth: true
+          ssl:
+            enable: true
+            checkserveridentity: true
 
 mybatis-plus:
   global-config:
@@ -48,6 +64,9 @@ wcow:
       mcp-code: http://mcp-code:9101/mcp
       mcp-intel: http://mcp-intel:9102/mcp
       mcp-sandbox: http://mcp-sandbox:9103/mcp
+  web:
+    # 邀请邮件中的前端加入链接地址，指向 web 邀请落地页
+    invite-url: ${WEB_INVITE_URL:http://localhost:3000/invite}
 
 management:
   endpoints:

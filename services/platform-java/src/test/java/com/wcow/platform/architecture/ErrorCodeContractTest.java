@@ -3,6 +3,7 @@ package com.wcow.platform.architecture;
 import com.wcow.platform.common.error.ErrorCode;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -61,6 +62,56 @@ class ErrorCodeContractTest {
       String expected = code.getHttpStatus() + ":" + (code.isRetryable() ? "True" : "False");
       Assertions.assertEquals(expected, pythonCodes.get(code.getCode()), code.getCode());
     }
+  }
+
+  /**
+   * T18：固定 401 与 403 错误码仅允许出现在鉴权链路白名单文件中，并禁止生产代码直接使用 401/403 HTTP 状态常量。
+   *
+   * @throws Exception 读取生产源码失败
+   */
+  @Test
+  void authCodesAreOnlyReferencedByAuthFlow() throws Exception {
+    Path sourceRoot = Path.of("src/main/java");
+    Assertions.assertTrue(Files.isDirectory(sourceRoot), "找不到生产源码目录 " + sourceRoot);
+    Set<String> unauthenticatedAllowed =
+        Set.of(
+            "com/wcow/platform/feature/auth/AuthWebFilter.java",
+            "com/wcow/platform/feature/auth/JwtUtil.java",
+            "com/wcow/platform/feature/auth/SessionService.java",
+            "com/wcow/platform/web/PlatformExceptionHandler.java");
+    Set<String> loginExpiredAllowed =
+        Set.of(
+            "com/wcow/platform/feature/auth/AuthWebFilter.java",
+            "com/wcow/platform/feature/auth/JwtUtil.java",
+            "com/wcow/platform/feature/auth/SessionService.java",
+            "com/wcow/platform/web/PlatformExceptionHandler.java");
+    List<String> forbiddenHttpStatusTokens =
+        List.of(
+            "HttpStatus.UNAUTHORIZED",
+            "HttpStatus.FORBIDDEN",
+            "HttpStatusCode.valueOf(401)",
+            "HttpStatusCode.valueOf(403)");
+    List<String> violations = new ArrayList<>();
+    try (var paths = Files.walk(sourceRoot)) {
+      for (Path path : paths.filter(item -> item.toString().endsWith(".java")).toList()) {
+        String relative = sourceRoot.relativize(path).toString().replace('\\', '/');
+        String content = Files.readString(path);
+        if (content.contains("ErrorCode.UNAUTHENTICATED")
+            && !unauthenticatedAllowed.contains(relative)) {
+          violations.add(relative + " 引用 ErrorCode.UNAUTHENTICATED 超出白名单");
+        }
+        if (content.contains("ErrorCode.LOGIN_EXPIRED")
+            && !loginExpiredAllowed.contains(relative)) {
+          violations.add(relative + " 引用 ErrorCode.LOGIN_EXPIRED 超出白名单");
+        }
+        for (String token : forbiddenHttpStatusTokens) {
+          if (content.contains(token)) {
+            violations.add(relative + " 禁止使用 " + token);
+          }
+        }
+      }
+    }
+    Assertions.assertTrue(violations.isEmpty(), String.join("; ", violations));
   }
 
   /**

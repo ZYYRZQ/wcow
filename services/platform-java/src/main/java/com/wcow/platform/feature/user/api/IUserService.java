@@ -15,4 +15,28 @@ public interface IUserService {
    * @return 用户 id
    */
   long authenticate(String email, String password);
+
+  /**
+   * 按邮箱查询用户 id。
+   *
+   * @param email 邮箱，内部去空白转小写
+   * @return 用户 id，不存在返回 null
+   */
+  Long findIdByEmail(String email);
+
+  /**
+   * 按用户 id 查询邮箱。
+   *
+   * @param userId 用户 id
+   * @return 邮箱，用户不存在返回 null
+   */
+  String findEmailById(long userId);
+
+  /**
+   * 更新用户密码哈希。
+   *
+   * @param userId 用户 id
+   * @param passwordHash 新密码 BCrypt 哈希
+   */
+  void updatePassword(long userId, String passwordHash);
 }

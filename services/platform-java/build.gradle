@@ -51,6 +51,8 @@ dependencies {
     implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml'
     // Redis 客户端：会话版本号、成员关系缓存、邀请码与幂等缓存
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    // SMTP 邮件发送：邮箱验证码、注册祝贺与密码通知邮件
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
     // 密码哈希与校验：BCrypt
     implementation 'org.springframework.security:spring-security-crypto'
     // PostgreSQL JDBC 驱动

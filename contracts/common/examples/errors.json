@@ -8,14 +8,14 @@
   },
   {
     "code": "UNAUTHENTICATED",
-    "message": "未认证",
+    "message": "未登录",
     "traceId": "trace-2",
     "retryable": false,
     "details": null
   },
   {
-    "code": "PERMISSION_DENIED",
-    "message": "无权限",
+    "code": "LOGIN_EXPIRED",
+    "message": "登录过期",
     "traceId": "trace-3",
     "retryable": false,
     "details": null

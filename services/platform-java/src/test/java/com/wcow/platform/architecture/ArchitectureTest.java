@@ -94,7 +94,7 @@ class ArchitectureTest {
             .should()
             .dependOnClassesThat()
             .resideInAnyPackage("com.wcow.platform.feature..", "com.wcow.platform.gateway..");
-    // 3. auth 仅允许依赖 user.api
+    // 3. auth 仅允许依赖 user.api、email.api、audit.api
     ArchRule authRule =
         ArchRuleDefinition.noClasses()
             .that()
@@ -102,8 +102,11 @@ class ArchitectureTest {
             .should()
             .dependOnClassesThat(
                 featurePackagesOutside(
-                    "com.wcow.platform.feature.auth..", "com.wcow.platform.feature.user.api.."));
-    // 4. team 仅允许依赖 project.api
+                    "com.wcow.platform.feature.auth..",
+                    "com.wcow.platform.feature.user.api..",
+                    "com.wcow.platform.feature.email.api..",
+                    "com.wcow.platform.feature.audit.api.."));
+    // 4. team 仅允许依赖 project.api、user.api
     ArchRule teamRule =
         ArchRuleDefinition.noClasses()
             .that()
@@ -111,7 +114,9 @@ class ArchitectureTest {
             .should()
             .dependOnClassesThat(
                 featurePackagesOutside(
-                    "com.wcow.platform.feature.team..", "com.wcow.platform.feature.project.api.."));
+                    "com.wcow.platform.feature.team..",
+                    "com.wcow.platform.feature.project.api..",
+                    "com.wcow.platform.feature.user.api.."));
     // 5. project 仅允许依赖 team.api
     ArchRule projectRule =
         ArchRuleDefinition.noClasses()
@@ -121,13 +126,29 @@ class ArchitectureTest {
             .dependOnClassesThat(
                 featurePackagesOutside(
                     "com.wcow.platform.feature.project..", "com.wcow.platform.feature.team.api.."));
-    // 6. user 与 health 不依赖任何其他 feature
+    // 6. user 仅允许依赖 email.api、audit.api；email 与 audit 不依赖任何其他 feature
     ArchRule userRule =
         ArchRuleDefinition.noClasses()
             .that()
             .resideInAPackage("com.wcow.platform.feature.user..")
             .should()
-            .dependOnClassesThat(featurePackagesOutside("com.wcow.platform.feature.user.."));
+            .dependOnClassesThat(
+                featurePackagesOutside(
+                    "com.wcow.platform.feature.user..",
+                    "com.wcow.platform.feature.email.api..",
+                    "com.wcow.platform.feature.audit.api.."));
+    ArchRule emailRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform.feature.email..")
+            .should()
+            .dependOnClassesThat(featurePackagesOutside("com.wcow.platform.feature.email.."));
+    ArchRule auditRule =
+        ArchRuleDefinition.noClasses()
+            .that()
+            .resideInAPackage("com.wcow.platform.feature.audit..")
+            .should()
+            .dependOnClassesThat(featurePackagesOutside("com.wcow.platform.feature.audit.."));
     ArchRule healthRule =
         ArchRuleDefinition.noClasses()
             .that()
@@ -160,6 +181,8 @@ class ArchitectureTest {
     teamRule.check(classes);
     projectRule.check(classes);
     userRule.check(classes);
+    emailRule.check(classes);
+    auditRule.check(classes);
     healthRule.check(classes);
     gatewayRule.check(classes);
     webAndLoggingRule.check(classes);

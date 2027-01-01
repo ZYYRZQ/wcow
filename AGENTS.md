@@ -47,7 +47,7 @@
 - 契约：四组契约、错误与事件结构、MCP 协议版本 `2025-11-25` 与生成文件，详见 [docs/contract-spec.md](docs/contract-spec.md)。
 - 测试与验收：TDD 顺序、定向测试、测试卫生门禁、真实环境验收，详见 [docs/plan-development-spec.md](docs/plan-development-spec.md)、[docs/test-maintenance-spec.md](docs/test-maintenance-spec.md)、[docs/acceptance-spec.md](docs/acceptance-spec.md)。
 - 日志与文档：统一 JSON 日志与追踪、模块文档与注释要求，详见 [docs/logging-spec.md](docs/logging-spec.md)、[docs/documentation-spec.md](docs/documentation-spec.md)。
-- Apifox 同步：接口新增、修改、删除完成后必须执行 `apifox sync` 并确认 `apifox check` 无差异；所有需要登录鉴权的接口契约必须引用 `components.parameters.Authorization`，`apifox sync` 会自动为其写入令牌提取与令牌失效自动刷新后置脚本，并为非 `application/json` 请求体写入显式 `Content-Type` 请求头；`.githooks/pre-commit` 在契约暂存时执行 `apifox check` 拦截未同步提交。
+- Apifox 同步：接口新增、修改、删除完成后必须执行 `apifox sync` 并确认 `apifox check` 无差异；所有需要登录鉴权的接口契约必须引用 `components.parameters.Authorization`，`apifox sync` 会自动为其写入令牌提取与令牌失效自动刷新后置脚本（响应 401 或 403 触发），并为非 `application/json` 请求体写入显式 `Content-Type` 请求头；同步采用最小化更新，禁止全量导入 OpenAPI，仅脚本变化时只更新脚本字段，无变化接口不发起更新请求；同一脚本用于两个及以上接口时必须写入 Apifox 脚本库并由接口引用，单接口脚本保持内联；`.githooks/pre-commit` 在契约暂存时执行 `apifox check` 拦截未同步提交。
 - Git 推送：任何情况下禁止执行 `git push` 或任何远程推送操作，只允许本地 `git add` 与 `git commit`，推送一律由用户手动执行；`.githooks/pre-push` 已加保护，仅交互终端手动推送放行，非交互环境拦截。
 
 ## 4. 配置与运行
