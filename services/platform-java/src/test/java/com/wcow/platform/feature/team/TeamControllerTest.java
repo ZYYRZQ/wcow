@@ -51,11 +51,10 @@ class TeamControllerTest {
     return WebTestClient.bindToController(teamController)
         .controllerAdvice(new PlatformExceptionHandler())
         .webFilter(new TraceContextWebFilter())
-        .webFilter(
-            (exchange, chain) -> {
-              SubjectContext.setSubject(exchange, 1L);
-              return chain.filter(exchange);
-            })
+        .webFilter((exchange, chain) -> {
+          SubjectContext.setSubject(exchange, 1L);
+          return chain.filter(exchange);
+        })
         .build();
   }
 

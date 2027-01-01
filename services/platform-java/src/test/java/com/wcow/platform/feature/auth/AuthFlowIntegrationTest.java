@@ -114,83 +114,72 @@ class AuthFlowIntegrationTest {
     Mockito.when(
             redisUtil.setIfAbsent(
                 Mockito.anyString(), Mockito.anyString(), Mockito.any(Duration.class)))
-        .thenAnswer(
-            invocation ->
-                redisStore.putIfAbsent(invocation.getArgument(0), invocation.getArgument(1))
-                    == null);
+        .thenAnswer(invocation ->
+            redisStore.putIfAbsent(invocation.getArgument(0), invocation.getArgument(1)) == null);
     Mockito.when(redisUtil.increment(Mockito.anyString()))
-        .thenAnswer(
-            invocation -> {
-              String key = invocation.getArgument(0);
-              long next = Long.parseLong(redisStore.getOrDefault(key, "0")) + 1;
-              redisStore.put(key, Long.toString(next));
-              return next;
-            });
+        .thenAnswer(invocation -> {
+          String key = invocation.getArgument(0);
+          long next = Long.parseLong(redisStore.getOrDefault(key, "0")) + 1;
+          redisStore.put(key, Long.toString(next));
+          return next;
+        });
     Mockito.when(redisUtil.hasKey(Mockito.anyString()))
-        .thenAnswer(
-            invocation ->
-                redisStore.containsKey(invocation.getArgument(0))
-                    || redisSets.containsKey(invocation.getArgument(0)));
+        .thenAnswer(invocation ->
+            redisStore.containsKey(invocation.getArgument(0))
+                || redisSets.containsKey(invocation.getArgument(0)));
     Mockito.when(redisUtil.sAdd(Mockito.anyString(), Mockito.any(String[].class)))
-        .thenAnswer(
-            invocation -> {
-              Object[] raw = invocation.getRawArguments();
-              String key = (String) raw[0];
-              String[] values = (String[]) raw[1];
-              Set<String> set =
-                  redisSets.computeIfAbsent(key, ignored -> ConcurrentHashMap.newKeySet());
-              set.addAll(Arrays.asList(values));
-              return (long) values.length;
-            });
+        .thenAnswer(invocation -> {
+          Object[] raw = invocation.getRawArguments();
+          String key = (String) raw[0];
+          String[] values = (String[]) raw[1];
+          Set<String> set =
+              redisSets.computeIfAbsent(key, ignored -> ConcurrentHashMap.newKeySet());
+          set.addAll(Arrays.asList(values));
+          return (long) values.length;
+        });
     Mockito.when(redisUtil.sIsMember(Mockito.anyString(), Mockito.anyString()))
-        .thenAnswer(
-            invocation -> {
-              Set<String> set = redisSets.getOrDefault(invocation.getArgument(0), Set.of());
-              return set.contains(invocation.<String>getArgument(1));
-            });
+        .thenAnswer(invocation -> {
+          Set<String> set = redisSets.getOrDefault(invocation.getArgument(0), Set.of());
+          return set.contains(invocation.<String>getArgument(1));
+        });
     Mockito.when(redisUtil.expire(Mockito.anyString(), Mockito.any(Duration.class)))
         .thenReturn(true);
     Mockito.when(redisUtil.delete(Mockito.anyString()))
-        .thenAnswer(
-            invocation -> {
-              String key = invocation.getArgument(0);
-              boolean removed = redisStore.remove(key) != null;
-              redisSets.remove(key);
-              return removed;
-            });
+        .thenAnswer(invocation -> {
+          String key = invocation.getArgument(0);
+          boolean removed = redisStore.remove(key) != null;
+          redisSets.remove(key);
+          return removed;
+        });
     Mockito.when(redisUtil.scan(Mockito.anyString())).thenReturn(Set.of());
     Mockito.when(redisUtil.rPush(Mockito.anyString(), Mockito.anyString()))
-        .thenAnswer(
-            invocation -> {
-              auditPending.add(invocation.getArgument(1));
-              return (long) auditPending.size();
-            });
+        .thenAnswer(invocation -> {
+          auditPending.add(invocation.getArgument(1));
+          return (long) auditPending.size();
+        });
     Mockito.when(redisUtil.lRange(Mockito.anyString(), Mockito.anyLong(), Mockito.anyLong()))
-        .thenAnswer(
-            invocation -> {
-              long start = invocation.getArgument(1);
-              long end = invocation.getArgument(2);
-              int from = (int) Math.max(0, start);
-              int to = (int) Math.min(auditPending.size() - 1, end);
-              if (from > to) {
-                return List.of();
-              }
-              return List.copyOf(auditPending.subList(from, to + 1));
-            });
+        .thenAnswer(invocation -> {
+          long start = invocation.getArgument(1);
+          long end = invocation.getArgument(2);
+          int from = (int) Math.max(0, start);
+          int to = (int) Math.min(auditPending.size() - 1, end);
+          if (from > to) {
+            return List.of();
+          }
+          return List.copyOf(auditPending.subList(from, to + 1));
+        });
     Mockito.when(redisUtil.lTrim(Mockito.anyString(), Mockito.anyLong(), Mockito.anyLong()))
-        .thenAnswer(
-            invocation -> {
-              int from = (int) Math.max(0, (long) invocation.getArgument(1));
-              if (from >= auditPending.size()) {
-                auditPending.clear();
-              } else {
-                List<String> remain =
-                    new ArrayList<>(auditPending.subList(from, auditPending.size()));
-                auditPending.clear();
-                auditPending.addAll(remain);
-              }
-              return true;
-            });
+        .thenAnswer(invocation -> {
+          int from = (int) Math.max(0, (long) invocation.getArgument(1));
+          if (from >= auditPending.size()) {
+            auditPending.clear();
+          } else {
+            List<String> remain = new ArrayList<>(auditPending.subList(from, auditPending.size()));
+            auditPending.clear();
+            auditPending.addAll(remain);
+          }
+          return true;
+        });
 
     // 内存用户表：按邮箱与 id 存储，注册时递增分配 id
     UserMapper userMapper = Mockito.mock(UserMapper.class);
@@ -198,21 +187,19 @@ class AuthFlowIntegrationTest {
     Map<Long, UserEntity> usersById = new ConcurrentHashMap<>();
     AtomicLong userIds = new AtomicLong();
     Mockito.when(userMapper.insert(Mockito.any(UserEntity.class)))
-        .thenAnswer(
-            invocation -> {
-              UserEntity entity = invocation.getArgument(0);
-              entity.setId(userIds.incrementAndGet());
-              usersByEmail.put(entity.getEmail(), entity);
-              usersById.put(entity.getId(), entity);
-              return 1;
-            });
+        .thenAnswer(invocation -> {
+          UserEntity entity = invocation.getArgument(0);
+          entity.setId(userIds.incrementAndGet());
+          usersByEmail.put(entity.getEmail(), entity);
+          usersById.put(entity.getId(), entity);
+          return 1;
+        });
     AtomicReference<String> loginEmail = new AtomicReference<>();
     Mockito.when(userMapper.selectOne(Mockito.any()))
-        .thenAnswer(
-            invocation -> {
-              String email = loginEmail.get();
-              return email == null ? null : usersByEmail.get(email);
-            });
+        .thenAnswer(invocation -> {
+          String email = loginEmail.get();
+          return email == null ? null : usersByEmail.get(email);
+        });
     Mockito.when(userMapper.selectById(Mockito.any()))
         .thenAnswer(invocation -> usersById.get((Long) invocation.getArgument(0)));
 
@@ -221,17 +208,15 @@ class AuthFlowIntegrationTest {
     Map<Long, TeamEntity> teams = new ConcurrentHashMap<>();
     AtomicLong teamIds = new AtomicLong();
     Mockito.when(teamMapper.insert(Mockito.any(TeamEntity.class)))
-        .thenAnswer(
-            invocation -> {
-              TeamEntity entity = invocation.getArgument(0);
-              entity.setId(teamIds.incrementAndGet());
-              teams.put(entity.getId(), entity);
-              return 1;
-            });
+        .thenAnswer(invocation -> {
+          TeamEntity entity = invocation.getArgument(0);
+          entity.setId(teamIds.incrementAndGet());
+          teams.put(entity.getId(), entity);
+          return 1;
+        });
     Mockito.when(teamMapper.selectById(Mockito.any()))
-        .thenAnswer(
-            invocation ->
-                teams.get(Long.valueOf(String.valueOf((Object) invocation.getArgument(0)))));
+        .thenAnswer(invocation ->
+            teams.get(Long.valueOf(String.valueOf((Object) invocation.getArgument(0)))));
     Mockito.doReturn(new Page<TeamEntity>(1, 10))
         .when(teamMapper)
         .selectPage(Mockito.any(), Mockito.any());
@@ -241,32 +226,29 @@ class AuthFlowIntegrationTest {
     Mockito.when(teamMemberMapper.selectCount(Mockito.any()))
         .thenAnswer(invocation -> (long) memberKeys.size());
     Mockito.when(teamMemberMapper.insert(Mockito.any(TeamMemberEntity.class)))
-        .thenAnswer(
-            invocation -> {
-              TeamMemberEntity entity = invocation.getArgument(0);
-              memberKeys.add(entity.getTeamId() + ":" + entity.getUserId());
-              return 1;
-            });
+        .thenAnswer(invocation -> {
+          TeamMemberEntity entity = invocation.getArgument(0);
+          memberKeys.add(entity.getTeamId() + ":" + entity.getUserId());
+          return 1;
+        });
     Mockito.when(teamMemberMapper.selectList(Mockito.any()))
-        .thenAnswer(
-            invocation -> {
-              List<TeamMemberEntity> result = new ArrayList<>();
-              for (String key : memberKeys) {
-                String[] parts = key.split(":");
-                TeamMemberEntity entity = new TeamMemberEntity();
-                entity.setTeamId(Long.parseLong(parts[0]));
-                entity.setUserId(Long.parseLong(parts[1]));
-                result.add(entity);
-              }
-              return result;
-            });
+        .thenAnswer(invocation -> {
+          List<TeamMemberEntity> result = new ArrayList<>();
+          for (String key : memberKeys) {
+            String[] parts = key.split(":");
+            TeamMemberEntity entity = new TeamMemberEntity();
+            entity.setTeamId(Long.parseLong(parts[0]));
+            entity.setUserId(Long.parseLong(parts[1]));
+            result.add(entity);
+          }
+          return result;
+        });
     Mockito.when(teamMemberMapper.delete(Mockito.any()))
-        .thenAnswer(
-            invocation -> {
-              int removed = memberKeys.size();
-              memberKeys.clear();
-              return removed;
-            });
+        .thenAnswer(invocation -> {
+          int removed = memberKeys.size();
+          memberKeys.clear();
+          return removed;
+        });
 
     IProjectService projectCleanupService = Mockito.mock(IProjectService.class);
     ProjectService projectService = Mockito.mock(ProjectService.class);
@@ -291,11 +273,10 @@ class AuthFlowIntegrationTest {
     AuditLogMapper auditLogMapper = Mockito.mock(AuditLogMapper.class);
     List<AuditLogEntity> auditLogs = Collections.synchronizedList(new ArrayList<>());
     Mockito.when(auditLogMapper.insert(Mockito.any(AuditLogEntity.class)))
-        .thenAnswer(
-            invocation -> {
-              auditLogs.add(invocation.getArgument(0));
-              return 1;
-            });
+        .thenAnswer(invocation -> {
+          auditLogs.add(invocation.getArgument(0));
+          return 1;
+        });
     AuditLogService auditLogService = new AuditLogService(redisUtil, jsonSerializer);
     AuditPendingConsumer auditConsumer =
         new AuditPendingConsumer(redisUtil, jsonSerializer, auditLogMapper);
@@ -478,13 +459,12 @@ class AuthFlowIntegrationTest {
     fixture.auditConsumer().flush();
     Assertions.assertTrue(
         fixture.auditLogs().stream()
-            .anyMatch(
-                item ->
-                    "auth.login".equals(item.getAction())
-                        && item.getActorId() == 1L
-                        && item.getResult() == 0
-                        && item.getTraceId() != null
-                        && item.getTraceId().length() == 32));
+            .anyMatch(item ->
+                "auth.login".equals(item.getAction())
+                    && item.getActorId() == 1L
+                    && item.getResult() == 0
+                    && item.getTraceId() != null
+                    && item.getTraceId().length() == 32));
   }
 
   /** T15/S3：免鉴权 PATCH /sessions/current（merge-patch）返回 200 新令牌对，响应仅含两字段。 */

@@ -70,12 +70,11 @@ class UserServiceTest {
   @Test
   void createWithValidCodeRecordsAuditAndSendsMail() {
     Mockito.when(mapper.insert(Mockito.any(UserEntity.class)))
-        .thenAnswer(
-            invocation -> {
-              UserEntity entity = invocation.getArgument(0);
-              entity.setId(12L);
-              return 1;
-            });
+        .thenAnswer(invocation -> {
+          UserEntity entity = invocation.getArgument(0);
+          entity.setId(12L);
+          return 1;
+        });
     UserDto user =
         service.create(new UserCreateDto(" A@B.COM ", "password1", " Alice ", "123456"), "trace-1");
     Assertions.assertEquals("12", user.id());
@@ -120,12 +119,11 @@ class UserServiceTest {
     Mockito.when(emailCodeService.verify(Mockito.anyString(), Mockito.anyString(), Mockito.any()))
         .thenReturn(true, false);
     Mockito.when(mapper.insert(Mockito.any(UserEntity.class)))
-        .thenAnswer(
-            invocation -> {
-              UserEntity entity = invocation.getArgument(0);
-              entity.setId(1L);
-              return 1;
-            });
+        .thenAnswer(invocation -> {
+          UserEntity entity = invocation.getArgument(0);
+          entity.setId(1L);
+          return 1;
+        });
     service.create(new UserCreateDto("a@b.com", "password1", "alice", "123456"), "trace");
     PlatformException exception =
         Assertions.assertThrows(
@@ -157,12 +155,11 @@ class UserServiceTest {
   @Test
   void createSucceedsWhenCongratulationMailFails() {
     Mockito.when(mapper.insert(Mockito.any(UserEntity.class)))
-        .thenAnswer(
-            invocation -> {
-              UserEntity entity = invocation.getArgument(0);
-              entity.setId(8L);
-              return 1;
-            });
+        .thenAnswer(invocation -> {
+          UserEntity entity = invocation.getArgument(0);
+          entity.setId(8L);
+          return 1;
+        });
     Mockito.doThrow(new PlatformException(ErrorCode.UPSTREAM_ERROR, "邮件发送失败"))
         .when(mailSender)
         .send(Mockito.any(MailMessage.class));

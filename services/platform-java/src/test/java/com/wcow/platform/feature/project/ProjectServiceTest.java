@@ -51,12 +51,11 @@ class ProjectServiceTest {
   @Test
   void multipleProjectsWithNullRepoUrlSucceed() {
     Mockito.when(projectMapper.insert(Mockito.any(ProjectEntity.class)))
-        .thenAnswer(
-            invocation -> {
-              ProjectEntity entity = invocation.getArgument(0);
-              entity.setId(1L);
-              return 1;
-            });
+        .thenAnswer(invocation -> {
+          ProjectEntity entity = invocation.getArgument(0);
+          entity.setId(1L);
+          return 1;
+        });
     ProjectDto first = projectService.create(1L, new ProjectCreateDto("p1", "10", null));
     ProjectDto second = projectService.create(1L, new ProjectCreateDto("p2", "10", ""));
     Assertions.assertNull(first.repoUrl());

@@ -109,13 +109,12 @@ public class IdempotencyWebFilter implements WebFilter {
     String redisKey = IDEM_PREFIX + key;
     // 先完整读取请求体用于计算哈希，再通过请求装饰器把相同字节回放给下游控制器
     return DataBufferUtils.join(exchange.getRequest().getBody())
-        .map(
-            buffer -> {
-              byte[] bytes = new byte[buffer.readableByteCount()];
-              buffer.read(bytes);
-              DataBufferUtils.release(buffer);
-              return bytes;
-            })
+        .map(buffer -> {
+          byte[] bytes = new byte[buffer.readableByteCount()];
+          buffer.read(bytes);
+          DataBufferUtils.release(buffer);
+          return bytes;
+        })
         .defaultIfEmpty(new byte[0])
         .flatMap(requestBody -> handleRequest(exchange, chain, redisKey, requestBody));
   }
@@ -158,23 +157,21 @@ public class IdempotencyWebFilter implements WebFilter {
           @Override
           public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
             return DataBufferUtils.join(Flux.from(body))
-                .map(
-                    buffer -> {
-                      byte[] bytes = new byte[buffer.readableByteCount()];
-                      buffer.read(bytes);
-                      DataBufferUtils.release(buffer);
-                      return bytes;
-                    })
+                .map(buffer -> {
+                  byte[] bytes = new byte[buffer.readableByteCount()];
+                  buffer.read(bytes);
+                  DataBufferUtils.release(buffer);
+                  return bytes;
+                })
                 .defaultIfEmpty(new byte[0])
-                .flatMap(
-                    bytes -> {
-                      saveCache(mutated, redisKey, requestHash, getDelegate(), bytes);
-                      if (bytes.length == 0) {
-                        return Mono.empty();
-                      }
-                      DataBuffer wrapped = getDelegate().bufferFactory().wrap(bytes);
-                      return getDelegate().writeWith(Mono.just(wrapped));
-                    });
+                .flatMap(bytes -> {
+                  saveCache(mutated, redisKey, requestHash, getDelegate(), bytes);
+                  if (bytes.length == 0) {
+                    return Mono.empty();
+                  }
+                  DataBuffer wrapped = getDelegate().bufferFactory().wrap(bytes);
+                  return getDelegate().writeWith(Mono.just(wrapped));
+                });
           }
 
           @Override

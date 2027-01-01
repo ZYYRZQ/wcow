@@ -60,11 +60,10 @@ class ProjectControllerTest {
     return WebTestClient.bindToController(projectController)
         .controllerAdvice(new PlatformExceptionHandler())
         .webFilter(new TraceContextWebFilter())
-        .webFilter(
-            (exchange, chain) -> {
-              SubjectContext.setSubject(exchange, 1L);
-              return chain.filter(exchange);
-            })
+        .webFilter((exchange, chain) -> {
+          SubjectContext.setSubject(exchange, 1L);
+          return chain.filter(exchange);
+        })
         .build();
   }
 
@@ -246,11 +245,10 @@ class ProjectControllerTest {
         WebTestClient.bindToController(projectController)
             .controllerAdvice(new PlatformExceptionHandler())
             .webFilter(new TraceContextWebFilter())
-            .webFilter(
-                (exchange, chain) -> {
-                  SubjectContext.setSubject(exchange, 1L);
-                  return chain.filter(exchange);
-                })
+            .webFilter((exchange, chain) -> {
+              SubjectContext.setSubject(exchange, 1L);
+              return chain.filter(exchange);
+            })
             .build();
     client
         .post()

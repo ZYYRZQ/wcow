@@ -53,17 +53,15 @@ public class EmailCodeController {
   public Mono<ResponseEntity<Void>> createRegistration(ServerWebExchange exchange) {
     return exchange
         .getFormData()
-        .flatMap(
-            form ->
-                RespUtil.noContent(
-                    RespUtil.run(
-                        () -> {
-                          String email = EmailCodeRules.normalizeEmail(formValue(form, "email"));
-                          if (userService.findIdByEmail(email) != null) {
-                            throw new PlatformException(ErrorCode.CONFLICT, "用户已存在");
-                          }
-                          emailCodeService.send(email, EmailCodeScene.REGISTER);
-                        })));
+        .flatMap(form ->
+            RespUtil.noContent(
+                RespUtil.run(() -> {
+                  String email = EmailCodeRules.normalizeEmail(formValue(form, "email"));
+                  if (userService.findIdByEmail(email) != null) {
+                    throw new PlatformException(ErrorCode.CONFLICT, "用户已存在");
+                  }
+                  emailCodeService.send(email, EmailCodeScene.REGISTER);
+                })));
   }
 
   /**
@@ -78,17 +76,15 @@ public class EmailCodeController {
   public Mono<ResponseEntity<Void>> createPasswordReset(ServerWebExchange exchange) {
     return exchange
         .getFormData()
-        .flatMap(
-            form ->
-                RespUtil.noContent(
-                    RespUtil.run(
-                        () -> {
-                          String email = EmailCodeRules.normalizeEmail(formValue(form, "email"));
-                          if (userService.findIdByEmail(email) == null) {
-                            throw new PlatformException(ErrorCode.NOT_FOUND, "用户不存在");
-                          }
-                          emailCodeService.send(email, EmailCodeScene.PASSWORD_RESET);
-                        })));
+        .flatMap(form ->
+            RespUtil.noContent(
+                RespUtil.run(() -> {
+                  String email = EmailCodeRules.normalizeEmail(formValue(form, "email"));
+                  if (userService.findIdByEmail(email) == null) {
+                    throw new PlatformException(ErrorCode.NOT_FOUND, "用户不存在");
+                  }
+                  emailCodeService.send(email, EmailCodeScene.PASSWORD_RESET);
+                })));
   }
 
   /**

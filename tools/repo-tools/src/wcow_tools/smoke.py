@@ -83,7 +83,7 @@ def mcp_post(
     返回：
         二元组 ``(解析后的响应体, 新的会话 ID)``；HTTP 错误时也会尽量解析响应体。
     """
-    url = f"{base_url.rstrip('/')}/mcp/{service}"
+    url = f"{base_url.rstrip('/')}/api/mcp/{service}"
     body = json.dumps(payload).encode("utf-8")
     headers = {
         "Content-Type": "application/json",

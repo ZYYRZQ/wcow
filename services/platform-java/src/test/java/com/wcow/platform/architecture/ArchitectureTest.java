@@ -226,10 +226,8 @@ class ArchitectureTest {
     List<JavaClass> apiInterfaces =
         classes.stream()
             .filter(JavaClass::isInterface)
-            .filter(
-                item ->
-                    item.getPackageName()
-                        .matches("com\\.wcow\\.platform\\.feature\\.[^.]+(\\.api)"))
+            .filter(item ->
+                item.getPackageName().matches("com\\.wcow\\.platform\\.feature\\.[^.]+(\\.api)"))
             .toList();
     Assertions.assertFalse(apiInterfaces.isEmpty());
     for (JavaClass apiInterface : apiInterfaces) {

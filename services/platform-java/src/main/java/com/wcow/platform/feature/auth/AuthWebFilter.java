@@ -100,11 +100,10 @@ public class AuthWebFilter implements WebFilter {
     return sessionService
         .auth(token)
         .onErrorResume(error -> handleAuthError(exchange, error))
-        .flatMap(
-            userId -> {
-              SubjectContext.setSubject(exchange, userId);
-              return chain.filter(exchange);
-            });
+        .flatMap(userId -> {
+          SubjectContext.setSubject(exchange, userId);
+          return chain.filter(exchange);
+        });
   }
 
   /**

@@ -92,12 +92,11 @@ public class ProjectController {
       @Valid @RequestBody ProjectCreateDto request, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
     return RespUtil.created(
-        RespUtil.call(
-            () -> {
-              long teamId = parseTeamId(request.teamId());
-              requireMember(teamId, userId);
-              return projectService.create(userId, request);
-            }),
+        RespUtil.call(() -> {
+          long teamId = parseTeamId(request.teamId());
+          requireMember(teamId, userId);
+          return projectService.create(userId, request);
+        }),
         project -> URI.create("/api/projects/" + project.id()));
   }
 
@@ -136,12 +135,11 @@ public class ProjectController {
       ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
     return RespUtil.noContent(
-        RespUtil.call(
-            () -> {
-              long teamId = projectService.teamIdOf(projectId);
-              requireMember(teamId, userId);
-              return projectService.update(userId, projectId, request);
-            }));
+        RespUtil.call(() -> {
+          long teamId = projectService.teamIdOf(projectId);
+          requireMember(teamId, userId);
+          return projectService.update(userId, projectId, request);
+        }));
   }
 
   /**
@@ -156,12 +154,11 @@ public class ProjectController {
       @PathVariable long projectId, ServerWebExchange exchange) {
     long userId = requireSubject(exchange);
     return RespUtil.noContent(
-        RespUtil.run(
-            () -> {
-              long teamId = projectService.teamIdOf(projectId);
-              requireMember(teamId, userId);
-              projectService.delete(userId, projectId);
-            }));
+        RespUtil.run(() -> {
+          long teamId = projectService.teamIdOf(projectId);
+          requireMember(teamId, userId);
+          projectService.delete(userId, projectId);
+        }));
   }
 
   /**

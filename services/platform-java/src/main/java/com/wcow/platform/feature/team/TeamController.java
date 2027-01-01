@@ -85,11 +85,10 @@ public class TeamController {
     long userId = requireSubject(exchange);
     return exchange
         .getFormData()
-        .flatMap(
-            form ->
-                RespUtil.created(
-                    RespUtil.call(() -> teamService.create(userId, formValue(form, "name"))),
-                    team -> URI.create("/api/teams/" + team.id())));
+        .flatMap(form ->
+            RespUtil.created(
+                RespUtil.call(() -> teamService.create(userId, formValue(form, "name"))),
+                team -> URI.create("/api/teams/" + team.id())));
   }
 
   /**
@@ -151,13 +150,11 @@ public class TeamController {
     long userId = requireSubject(exchange);
     return exchange
         .getFormData()
-        .flatMap(
-            form ->
-                RespUtil.created(
-                    RespUtil.run(
-                            () -> inviteService.create(userId, teamId, formValue(form, "email")))
-                        .thenReturn(teamId),
-                    id -> URI.create("/api/teams/" + id)));
+        .flatMap(form ->
+            RespUtil.created(
+                RespUtil.run(() -> inviteService.create(userId, teamId, formValue(form, "email")))
+                    .thenReturn(teamId),
+                id -> URI.create("/api/teams/" + id)));
   }
 
   /**
@@ -171,16 +168,12 @@ public class TeamController {
     long userId = requireSubject(exchange);
     return exchange
         .getFormData()
-        .flatMap(
-            form ->
-                RespUtil.created(
-                    RespUtil.call(() -> inviteService.join(userId, formValue(form, "code"))),
-                    membership ->
-                        URI.create(
-                            "/api/teams/"
-                                + membership.teamId()
-                                + "/members/"
-                                + membership.userId())));
+        .flatMap(form ->
+            RespUtil.created(
+                RespUtil.call(() -> inviteService.join(userId, formValue(form, "code"))),
+                membership ->
+                    URI.create(
+                        "/api/teams/" + membership.teamId() + "/members/" + membership.userId())));
   }
 
   /**

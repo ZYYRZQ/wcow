@@ -50,11 +50,10 @@ public class TraceContextWebFilter implements WebFilter {
     long start = System.nanoTime();
     return chain
         .filter(exchange)
-        .doFinally(
-            signal -> {
-              long durationMs = (System.nanoTime() - start) / 1_000_000L;
-              logAccess(exchange, durationMs);
-            });
+        .doFinally(signal -> {
+          long durationMs = (System.nanoTime() - start) / 1_000_000L;
+          logAccess(exchange, durationMs);
+        });
   }
 
   /**

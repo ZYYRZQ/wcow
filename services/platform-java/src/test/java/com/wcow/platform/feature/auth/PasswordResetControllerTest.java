@@ -42,11 +42,10 @@ class PasswordResetControllerTest {
       return WebTestClient.bindToController(controller)
           .controllerAdvice(new PlatformExceptionHandler())
           .webFilter(new TraceContextWebFilter())
-          .webFilter(
-              (exchange, chain) -> {
-                SubjectContext.setSubject(exchange, 5L);
-                return chain.filter(exchange);
-              })
+          .webFilter((exchange, chain) -> {
+            SubjectContext.setSubject(exchange, 5L);
+            return chain.filter(exchange);
+          })
           .build();
     }
     return WebTestClient.bindToController(controller)
